@@ -1,0 +1,100 @@
+-- Gasolinha Database Schema
+-- Run this in the Supabase SQL Editor to create all tables
+
+-- ============================================================
+-- 1. Profiles (linked to auth.users)
+-- ============================================================
+CREATE TABLE profiles (
+  id UUID PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
+  name TEXT,
+  plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'basic', 'pro', 'enterprise')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own profile"
+  ON profiles FOR ALL
+  USING (auth.uid() = id);
+
+-- Auto-create profile on signup
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  INSERT INTO public.profiles (id, name)
+  VALUES (NEW.id, COALESCE(NEW.raw_user_meta_data ->> 'full_name', NEW.email));
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ============================================================
+-- 2. Vehicles
+-- ============================================================
+CREATE TABLE vehicles (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL CHECK (type IN ('car', 'motorcycle', 'other')),
+  fuel_types TEXT[] NOT NULL,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_vehicles_user_id ON vehicles(user_id);
+
+ALTER TABLE vehicles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own vehicles"
+  ON vehicles FOR ALL
+  USING (auth.uid() = user_id);
+
+-- ============================================================
+-- 3. Refuels
+-- ============================================================
+CREATE TABLE refuels (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  odometer NUMERIC NOT NULL,
+  liters NUMERIC(10,2) NOT NULL,
+  total_cost NUMERIC(10,2) NOT NULL,
+  fuel_type TEXT NOT NULL,
+  km_per_liter NUMERIC(10,2),
+  price_per_liter NUMERIC(10,2),
+  km_driven NUMERIC(10,2),
+  notes TEXT,
+  date DATE NOT NULL DEFAULT CURRENT_DATE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_refuels_vehicle_date ON refuels(vehicle_id, date DESC);
+CREATE INDEX idx_refuels_user_id ON refuels(user_id);
+
+ALTER TABLE refuels ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own refuels"
+  ON refuels FOR ALL
+  USING (auth.uid() = user_id);
+
+-- ============================================================
+-- 4. Upgrade Interests
+-- ============================================================
+CREATE TABLE upgrade_interests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  plan_interest TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE upgrade_interests ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own upgrade interests"
+  ON upgrade_interests FOR ALL
+  USING (auth.uid() = user_id);
