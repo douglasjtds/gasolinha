@@ -1,0 +1,120 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
+import { OAuthButton } from "@/components/auth/oauth-button";
+
+export function LoginForm() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+
+    const supabase = createClient();
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      setError("Email ou senha incorretos.");
+      setLoading(false);
+      return;
+    }
+
+    router.push("/dashboard");
+  };
+
+  return (
+    <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4">
+      <div className="w-full max-w-sm">
+        <div className="text-center mb-8">
+          <h1 className="font-medium tracking-tighter text-lg text-zinc-900 uppercase">
+            Gasolinha
+          </h1>
+        </div>
+
+        <div className="bg-white rounded-3xl border border-zinc-200 p-5 shadow-sm">
+          <h2 className="text-base font-medium text-zinc-900 mb-5">Entrar</h2>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <Label
+                htmlFor="email"
+                className="text-xs font-medium text-zinc-700 mb-1.5"
+              >
+                Email
+              </Label>
+              <Input
+                id="email"
+                type="email"
+                placeholder="seu@email.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                className="bg-zinc-50/50 border-zinc-200 text-zinc-900 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
+              />
+            </div>
+
+            <div>
+              <Label
+                htmlFor="password"
+                className="text-xs font-medium text-zinc-700 mb-1.5"
+              >
+                Senha
+              </Label>
+              <Input
+                id="password"
+                type="password"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                className="bg-zinc-50/50 border-zinc-200 text-zinc-900 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
+              />
+            </div>
+
+            {error && (
+              <p className="text-sm text-destructive">{error}</p>
+            )}
+
+            <Button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+            >
+              {loading ? "Entrando..." : "Entrar"}
+            </Button>
+          </form>
+
+          <div className="flex items-center gap-3 my-5">
+            <Separator className="flex-1" />
+            <span className="text-xs text-zinc-400">ou</span>
+            <Separator className="flex-1" />
+          </div>
+
+          <OAuthButton />
+        </div>
+
+        <p className="text-center text-sm text-zinc-500 mt-5">
+          Não tem conta?{" "}
+          <Link href="/signup" className="text-primary font-medium hover:underline">
+            Criar conta
+          </Link>
+        </p>
+      </div>
+    </div>
+  );
+}
