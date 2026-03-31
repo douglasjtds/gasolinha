@@ -50,73 +50,73 @@
 
 :root {
   /* Gasolinha Light Theme */
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
-  --card: 0 0% 100%;
-  --card-foreground: 222.2 84% 4.9%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 222.2 84% 4.9%;
-  --primary: 358 78% 49%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 43 96% 50%;
-  --secondary-foreground: 222.2 84% 4.9%;
-  --muted: 220 14.3% 95.9%;
-  --muted-foreground: 220 8.9% 46.1%;
-  --accent: 220 14.3% 95.9%;
-  --accent-foreground: 222.2 84% 4.9%;
-  --destructive: 0 84.2% 60.2%;
-  --border: 220 13% 91%;
-  --input: 220 13% 91%;
-  --ring: 358 78% 49%;
+  --background: hsl(0 0% 100%);
+  --foreground: hsl(222.2 84% 4.9%);
+  --card: hsl(0 0% 100%);
+  --card-foreground: hsl(222.2 84% 4.9%);
+  --popover: hsl(0 0% 100%);
+  --popover-foreground: hsl(222.2 84% 4.9%);
+  --primary: hsl(358 78% 49%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(43 96% 50%);
+  --secondary-foreground: hsl(222.2 84% 4.9%);
+  --muted: hsl(220 14.3% 95.9%);
+  --muted-foreground: hsl(220 8.9% 46.1%);
+  --accent: hsl(220 14.3% 95.9%);
+  --accent-foreground: hsl(222.2 84% 4.9%);
+  --destructive: hsl(0 84.2% 60.2%);
+  --border: hsl(220 13% 91%);
+  --input: hsl(220 13% 91%);
+  --ring: hsl(358 78% 49%);
   --radius: 0.5rem;
-  --chart-1: 358 78% 49%;
-  --chart-2: 43 96% 50%;
-  --chart-3: 142 71% 45%;
-  --chart-4: 220 8.9% 46.1%;
-  --chart-5: 222.2 84% 4.9%;
-  --sidebar: 0 0% 98%;
-  --sidebar-foreground: 222.2 84% 4.9%;
-  --sidebar-primary: 358 78% 49%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 220 14.3% 95.9%;
-  --sidebar-accent-foreground: 222.2 84% 4.9%;
-  --sidebar-border: 220 13% 91%;
-  --sidebar-ring: 358 78% 49%;
+  --chart-1: hsl(358 78% 49%);
+  --chart-2: hsl(43 96% 50%);
+  --chart-3: hsl(142 71% 45%);
+  --chart-4: hsl(220 8.9% 46.1%);
+  --chart-5: hsl(222.2 84% 4.9%);
+  --sidebar: hsl(0 0% 98%);
+  --sidebar-foreground: hsl(222.2 84% 4.9%);
+  --sidebar-primary: hsl(358 78% 49%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(220 14.3% 95.9%);
+  --sidebar-accent-foreground: hsl(222.2 84% 4.9%);
+  --sidebar-border: hsl(220 13% 91%);
+  --sidebar-ring: hsl(358 78% 49%);
 }
 
 .dark {
   /* Gasolinha Dark Theme */
-  --background: 240 10% 3.9%;
-  --foreground: 0 0% 98%;
-  --card: 240 10% 3.9%;
-  --card-foreground: 0 0% 98%;
-  --popover: 240 10% 3.9%;
-  --popover-foreground: 0 0% 98%;
-  --primary: 358 78% 49%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 43 96% 50%;
-  --secondary-foreground: 0 0% 98%;
-  --muted: 240 3.7% 15.9%;
-  --muted-foreground: 240 5% 64.9%;
-  --accent: 240 3.7% 15.9%;
-  --accent-foreground: 0 0% 98%;
-  --destructive: 0 62.8% 30.6%;
-  --border: 240 3.7% 15.9%;
-  --input: 240 3.7% 15.9%;
-  --ring: 358 78% 49%;
-  --chart-1: 358 78% 55%;
-  --chart-2: 43 96% 55%;
-  --chart-3: 142 71% 45%;
-  --chart-4: 240 5% 64.9%;
-  --chart-5: 0 0% 98%;
-  --sidebar: 240 5.9% 10%;
-  --sidebar-foreground: 0 0% 98%;
-  --sidebar-primary: 358 78% 49%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 240 3.7% 15.9%;
-  --sidebar-accent-foreground: 0 0% 98%;
-  --sidebar-border: 240 3.7% 15.9%;
-  --sidebar-ring: 358 78% 49%;
+  --background: hsl(240 10% 3.9%);
+  --foreground: hsl(0 0% 98%);
+  --card: hsl(240 10% 3.9%);
+  --card-foreground: hsl(0 0% 98%);
+  --popover: hsl(240 10% 3.9%);
+  --popover-foreground: hsl(0 0% 98%);
+  --primary: hsl(358 78% 49%);
+  --primary-foreground: hsl(0 0% 100%);
+  --secondary: hsl(43 96% 50%);
+  --secondary-foreground: hsl(0 0% 98%);
+  --muted: hsl(240 3.7% 15.9%);
+  --muted-foreground: hsl(240 5% 64.9%);
+  --accent: hsl(240 3.7% 15.9%);
+  --accent-foreground: hsl(0 0% 98%);
+  --destructive: hsl(0 62.8% 30.6%);
+  --border: hsl(240 3.7% 15.9%);
+  --input: hsl(240 3.7% 15.9%);
+  --ring: hsl(358 78% 49%);
+  --chart-1: hsl(358 78% 55%);
+  --chart-2: hsl(43 96% 55%);
+  --chart-3: hsl(142 71% 45%);
+  --chart-4: hsl(240 5% 64.9%);
+  --chart-5: hsl(0 0% 98%);
+  --sidebar: hsl(240 5.9% 10%);
+  --sidebar-foreground: hsl(0 0% 98%);
+  --sidebar-primary: hsl(358 78% 49%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(240 3.7% 15.9%);
+  --sidebar-accent-foreground: hsl(0 0% 98%);
+  --sidebar-border: hsl(240 3.7% 15.9%);
+  --sidebar-ring: hsl(358 78% 49%);
 }
 
 @layer base {
@@ -127,6 +127,6 @@
     @apply bg-background text-foreground;
   }
   html {
-    @apply font-sans;
+    @apply scroll-smooth font-sans;
   }
 }

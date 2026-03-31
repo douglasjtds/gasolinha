@@ -15,6 +15,6 @@ export const config = {
      * - icons/ (PWA icons)
      * - sw.js (service worker)
      */
-    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
