@@ -1,47 +1,125 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useState, useEffect } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
-import { LogOut } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Car, Bike, Wrench, Plus } from "lucide-react";
+
+type Vehicle = {
+  id: string;
+  name: string;
+  type: "car" | "motorcycle" | "other";
+  fuel_types: string[];
+  is_active: boolean;
+  created_at: string;
+};
+
+const vehicleTypeIcon: Record<string, typeof Car> = {
+  car: Car,
+  motorcycle: Bike,
+  other: Wrench,
+};
+
+const vehicleTypeLabel: Record<string, string> = {
+  car: "Carro",
+  motorcycle: "Moto",
+  other: "Outro",
+};
+
+function fuelLabel(fuel: string): string {
+  const labels: Record<string, string> = {
+    gasoline: "Gasolina",
+    ethanol: "Etanol",
+    diesel: "Diesel",
+  };
+  return labels[fuel] || fuel;
+}
 
 export default function DashboardPage() {
-  const router = useRouter();
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push("/login");
-  };
+  useEffect(() => {
+    async function fetchVehicles() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data } = await supabase
+        .from("vehicles")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("is_active", true)
+        .order("created_at", { ascending: false });
+
+      setVehicles(data || []);
+      setLoading(false);
+    }
+    fetchVehicles();
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="size-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (vehicles.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <div className="rounded-full bg-muted p-4 mb-4">
+          <Car className="size-8 text-muted-foreground" />
+        </div>
+        <h2 className="text-lg font-semibold text-foreground mb-2">
+          Nenhum veículo cadastrado
+        </h2>
+        <p className="text-sm text-muted-foreground mb-6 max-w-xs">
+          Cadastre seu primeiro veículo para começar a registrar
+          abastecimentos.
+        </p>
+        <Button render={<Link href="/vehicles/new" />}>
+          <Plus className="size-4 mr-2" />
+          Cadastrar veículo
+        </Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <main className="mx-auto max-w-md min-h-screen bg-white shadow-sm flex flex-col">
-        <header className="flex items-center justify-between px-5 py-4 border-b border-zinc-100 bg-white sticky top-0 z-10">
-          <div className="font-medium tracking-tighter text-lg text-zinc-900 uppercase">
-            Gasolinha
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleLogout}
-            className="text-zinc-500 hover:text-zinc-900"
-          >
-            <LogOut className="size-4" />
-          </Button>
-        </header>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold">Seus veículos</h1>
+      </div>
 
-        <div className="flex-1 flex items-center justify-center p-5">
-          <div className="text-center">
-            <h1 className="text-lg font-medium text-zinc-900 mb-2">
-              Dashboard
-            </h1>
-            <p className="text-sm text-zinc-500">
-              Em breve: seus veículos e abastecimentos.
-            </p>
-          </div>
-        </div>
-      </main>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {vehicles.map((vehicle) => {
+          const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+          return (
+            <Card key={vehicle.id}>
+              <CardContent>
+                <div className="flex items-center gap-3">
+                  <div className="rounded-lg bg-primary/10 p-2">
+                    <Icon className="size-5 text-primary" />
+                  </div>
+                  <div>
+                    <h3 className="font-medium">{vehicle.name}</h3>
+                    <p className="text-xs text-muted-foreground">
+                      {vehicleTypeLabel[vehicle.type]} ·{" "}
+                      {vehicle.fuel_types.map(fuelLabel).join(", ")}
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
     </div>
   );
 }

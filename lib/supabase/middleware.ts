@@ -32,7 +32,12 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Protected routes: redirect to login if not authenticated
-  if (pathname.startsWith("/dashboard") && !user) {
+  const protectedPrefixes = ["/dashboard", "/vehicles", "/refuels", "/settings"];
+  const isProtected = protectedPrefixes.some((prefix) =>
+    pathname.startsWith(prefix)
+  );
+
+  if (isProtected && !user) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     const redirectResponse = NextResponse.redirect(url);
