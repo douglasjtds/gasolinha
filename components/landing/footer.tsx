@@ -22,7 +22,7 @@ export function Footer() {
         <div className="flex flex-col gap-8 md:flex-row md:justify-between">
           {/* Logo */}
           <div className="flex items-center gap-2 font-bold text-background">
-            <Image src="/logo/icon.png" alt="" width={20} height={20} className="size-5" />
+            <Image src="/icons/icon-96x96.png" alt="Gasolinha" width={20} height={20} className="size-5" />
             <span>Gasolinha</span>
           </div>
 

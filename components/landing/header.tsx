@@ -32,9 +32,14 @@ export function Header() {
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-8">
         {/* Logo */}
-        <Link href="/" className="flex items-center gap-2 font-bold text-lg" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
-          <Image src="/logo/icon.png" alt="" width={24} height={24} className="size-6" />
-          <span>Gasolinha</span>
+        <Link href="/" className="flex items-center" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>
+          <Image
+            src="/icons/longIcon-trimmed.png"
+            alt="Gasolinha - Controle Inteligente de Combustível"
+            width={160}
+            height={46}
+            className="h-8 w-auto"
+          />
         </Link>
 
         {/* Desktop nav */}

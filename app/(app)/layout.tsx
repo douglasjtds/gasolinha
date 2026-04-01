@@ -29,8 +29,8 @@ export default function AppLayout({
             className="flex items-center gap-2 font-medium tracking-tighter text-lg uppercase"
           >
             <Image
-              src="/logo/icon.png"
-              alt=""
+              src="/icons/icon-96x96.png"
+              alt="Gasolinha"
               width={24}
               height={24}
               className="size-6"

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -69,10 +70,14 @@ export function SignupForm() {
   return (
     <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4">
       <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <h1 className="font-medium tracking-tighter text-lg text-zinc-900 uppercase">
-            Gasolinha
-          </h1>
+        <div className="flex justify-center mb-8">
+          <Image
+            src="/icons/longIcon-trimmed.png"
+            alt="Gasolinha"
+            width={200}
+            height={57}
+            className="h-10 w-auto"
+          />
         </div>
 
         <div className="bg-white rounded-3xl border border-zinc-200 p-5 shadow-sm">
