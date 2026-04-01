@@ -10,6 +10,17 @@ import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { OAuthButton } from "@/components/auth/oauth-button";
 
+function translateAuthError(error: { message: string }): string {
+  const msg = error.message.toLowerCase();
+  if (msg.includes("already registered") || msg.includes("already been registered"))
+    return "Este email já está cadastrado.";
+  if (msg.includes("rate limit") || msg.includes("too many requests"))
+    return "Muitas tentativas. Aguarde um momento e tente novamente.";
+  if (msg.includes("password") && msg.includes("least"))
+    return "A senha deve ter no mínimo 6 caracteres.";
+  return "Erro ao criar conta. Tente novamente.";
+}
+
 export function SignupForm() {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
@@ -25,28 +36,34 @@ export function SignupForm() {
     setMessage("");
     setLoading(true);
 
-    const supabase = createClient();
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: { full_name: fullName },
-      },
-    });
+    try {
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: { full_name: fullName },
+        },
+      });
 
-    if (error) {
-      setError(error.message);
+      if (error) {
+        setError(translateAuthError(error));
+        setLoading(false);
+        return;
+      }
+
+      if (data.user && !data.session) {
+        setMessage("Verifique seu email para confirmar a conta.");
+        setLoading(false);
+        return;
+      }
+
+      router.refresh();
+      router.push("/dashboard");
+    } catch {
+      setError("Erro de conexão. Tente novamente.");
       setLoading(false);
-      return;
     }
-
-    if (data.user && !data.session) {
-      setMessage("Verifique seu email para confirmar a conta.");
-      setLoading(false);
-      return;
-    }
-
-    router.push("/dashboard");
   };
 
   return (

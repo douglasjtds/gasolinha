@@ -10,6 +10,17 @@ import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { OAuthButton } from "@/components/auth/oauth-button";
 
+function translateAuthError(error: { message: string }): string {
+  const msg = error.message.toLowerCase();
+  if (msg.includes("invalid login credentials"))
+    return "Email ou senha incorretos.";
+  if (msg.includes("email not confirmed"))
+    return "Email ainda não confirmado. Verifique sua caixa de entrada.";
+  if (msg.includes("rate limit") || msg.includes("too many requests"))
+    return "Muitas tentativas. Aguarde um momento e tente novamente.";
+  return "Erro ao entrar. Tente novamente.";
+}
+
 export function LoginForm() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -22,19 +33,25 @@ export function LoginForm() {
     setError("");
     setLoading(true);
 
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
 
-    if (error) {
-      setError("Email ou senha incorretos.");
+      if (error) {
+        setError(translateAuthError(error));
+        setLoading(false);
+        return;
+      }
+
+      router.refresh();
+      router.push("/dashboard");
+    } catch {
+      setError("Erro de conexão. Tente novamente.");
       setLoading(false);
-      return;
     }
-
-    router.push("/dashboard");
   };
 
   return (

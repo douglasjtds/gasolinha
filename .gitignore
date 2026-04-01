@@ -41,6 +41,9 @@ yarn-error.log*
 .claude/
 skills-lock.json
 
+# project tasks
+todos.md
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
