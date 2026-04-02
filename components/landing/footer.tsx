@@ -11,7 +11,7 @@ const links = {
     { label: "Privacidade", href: "/privacidade" },
   ],
   Contato: [
-    { label: "contato@gasolinha.app", href: "mailto:contato@gasolinha.app" },
+    { label: "ENTRE EM CONTATO CONOSCO", href: "https://wa.me/5531991848090?text=Ol%C3%A1%2C%20gostaria%20de%20saber%20mais%20sobre%20o%20Gasolinha!%20Podemos%20conversar%3F!" },
   ],
 };
 

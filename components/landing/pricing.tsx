@@ -145,7 +145,7 @@ export function Pricing() {
         <p className="mt-8 text-center text-sm text-muted-foreground">
           Precisa de mais?{" "}
           <a
-            href="mailto:contato@gasolinha.app"
+            href="https://wa.me/5531991848090?text=Ol%C3%A1%2C%20gostaria%20de%20saber%20mais%20sobre%20o%20Gasolinha!%20Podemos%20conversar%3F!"
             className="font-medium text-foreground underline underline-offset-4"
           >
             Fale conosco

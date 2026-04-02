@@ -42,7 +42,7 @@ yarn-error.log*
 skills-lock.json
 
 # project tasks
-todos.md
+# todos.md
 
 # typescript
 *.tsbuildinfo

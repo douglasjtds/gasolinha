@@ -1,0 +1,296 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Car,
+  Bike,
+  Wrench,
+  ArrowLeft,
+  Plus,
+  Gauge,
+  Fuel,
+  Banknote,
+  MapPin,
+} from "lucide-react";
+
+type Refuel = {
+  id: string;
+  odometer: number;
+  liters: number;
+  total_cost: number;
+  fuel_type: string;
+  km_per_liter: number | null;
+  price_per_liter: number | null;
+  km_driven: number | null;
+  notes: string | null;
+  date: string;
+};
+
+type Vehicle = {
+  id: string;
+  name: string;
+  type: "car" | "motorcycle" | "other";
+  fuel_types: string[];
+  is_active: boolean;
+};
+
+const vehicleTypeIcon: Record<string, typeof Car> = {
+  car: Car,
+  motorcycle: Bike,
+  other: Wrench,
+};
+
+const vehicleTypeLabel: Record<string, string> = {
+  car: "Carro",
+  motorcycle: "Moto",
+  other: "Outro",
+};
+
+function fuelLabel(fuel: string): string {
+  const labels: Record<string, string> = {
+    gasoline: "Gasolina",
+    ethanol: "Etanol",
+    diesel: "Diesel",
+  };
+  return labels[fuel] || fuel;
+}
+
+function formatDate(dateStr: string): string {
+  const [y, m, d] = dateStr.split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export default function VehicleDetailPage() {
+  const params = useParams();
+  const router = useRouter();
+  const vehicleId = params.id as string;
+
+  const [vehicle, setVehicle] = useState<Vehicle | null>(null);
+  const [refuels, setRefuels] = useState<Refuel[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    async function fetchData() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) {
+        router.push("/login");
+        return;
+      }
+
+      const [vehicleRes, refuelsRes] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("*")
+          .eq("id", vehicleId)
+          .eq("user_id", user.id)
+          .single(),
+        supabase
+          .from("refuels")
+          .select("*")
+          .eq("vehicle_id", vehicleId)
+          .eq("user_id", user.id)
+          .order("date", { ascending: false }),
+      ]);
+
+      if (!vehicleRes.data) {
+        router.push("/dashboard");
+        return;
+      }
+
+      setVehicle(vehicleRes.data);
+      setRefuels(refuelsRes.data || []);
+      setLoading(false);
+    }
+    fetchData();
+  }, [vehicleId, router]);
+
+  if (loading || !vehicle) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <div className="size-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
+
+  const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+
+  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
+  const avgKmL =
+    withKmL.length > 0
+      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
+      : null;
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    .toISOString()
+    .split("T")[0];
+  const monthSpending = refuels
+    .filter((r) => r.date >= monthStart)
+    .reduce((sum, r) => sum + Number(r.total_cost), 0);
+
+  const totalKm =
+    refuels.length >= 2
+      ? Number(refuels[0].odometer) - Number(refuels[refuels.length - 1].odometer)
+      : null;
+
+  return (
+    <div className="max-w-[600px] mx-auto">
+      {/* Header */}
+      <div className="mb-6">
+        <Button
+          variant="ghost"
+          size="sm"
+          render={<Link href="/dashboard" />}
+          className="text-muted-foreground -ml-2 mb-2"
+        >
+          <ArrowLeft className="size-4 mr-1" />
+          Voltar
+        </Button>
+
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg bg-primary/10 p-2.5">
+              <Icon className="size-6 text-primary" />
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold">{vehicle.name}</h1>
+              <p className="text-sm text-muted-foreground">
+                {vehicleTypeLabel[vehicle.type]} ·{" "}
+                {vehicle.fuel_types.map(fuelLabel).join(", ")}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Stats */}
+      {refuels.length > 0 && (
+        <div className="grid grid-cols-3 gap-3 mb-6">
+          <Card size="sm">
+            <CardContent className="text-center">
+              <Gauge className="size-4 text-primary mx-auto mb-1" />
+              <p className="text-lg font-bold tabular-nums">
+                {avgKmL !== null ? avgKmL.toFixed(1) : "—"}
+              </p>
+              <p className="text-[11px] text-muted-foreground">km/L médio</p>
+            </CardContent>
+          </Card>
+          <Card size="sm">
+            <CardContent className="text-center">
+              <Banknote className="size-4 text-primary mx-auto mb-1" />
+              <p className="text-lg font-bold tabular-nums">
+                {monthSpending > 0
+                  ? `R$ ${monthSpending.toFixed(0)}`
+                  : "—"}
+              </p>
+              <p className="text-[11px] text-muted-foreground">gasto no mês</p>
+            </CardContent>
+          </Card>
+          <Card size="sm">
+            <CardContent className="text-center">
+              <MapPin className="size-4 text-primary mx-auto mb-1" />
+              <p className="text-lg font-bold tabular-nums">
+                {totalKm !== null && totalKm > 0
+                  ? totalKm.toLocaleString("pt-BR")
+                  : "—"}
+              </p>
+              <p className="text-[11px] text-muted-foreground">km rodados</p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Refuel CTA */}
+      <Button
+        className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all mb-6"
+        render={<Link href={`/vehicles/${vehicleId}/refuel/new`} />}
+      >
+        <Plus className="size-4 mr-2" />
+        Novo abastecimento
+      </Button>
+
+      {/* Refuel History */}
+      <div>
+        <h2 className="text-base font-semibold mb-3">
+          Abastecimentos
+          {refuels.length > 0 && (
+            <span className="text-muted-foreground font-normal text-sm ml-2">
+              ({refuels.length})
+            </span>
+          )}
+        </h2>
+
+        {refuels.length === 0 ? (
+          <Card>
+            <CardContent>
+              <div className="flex flex-col items-center py-6 text-center">
+                <div className="rounded-full bg-muted p-3 mb-3">
+                  <Fuel className="size-5 text-muted-foreground" />
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Nenhum abastecimento registrado ainda.
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Registre seu primeiro abastecimento para começar a acompanhar o consumo.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-2">
+            {refuels.map((refuel) => (
+              <Card key={refuel.id} size="sm">
+                <CardContent>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-lg bg-muted p-2">
+                        <Fuel className="size-4 text-muted-foreground" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium tabular-nums">
+                            {Number(refuel.liters).toFixed(1)}L
+                          </p>
+                          <span className="text-muted-foreground">·</span>
+                          <p className="text-sm text-muted-foreground tabular-nums">
+                            R$ {Number(refuel.total_cost).toFixed(2)}
+                          </p>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDate(refuel.date)} · {fuelLabel(refuel.fuel_type)}
+                          {refuel.km_driven !== null && (
+                            <> · {Number(refuel.km_driven).toFixed(0)} km</>
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      {refuel.km_per_liter !== null ? (
+                        <>
+                          <p className="text-sm font-semibold tabular-nums">
+                            {Number(refuel.km_per_liter).toFixed(1)}
+                          </p>
+                          <p className="text-[10px] text-muted-foreground">km/L</p>
+                        </>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Base</p>
+                      )}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

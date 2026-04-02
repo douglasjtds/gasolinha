@@ -59,7 +59,7 @@ export function FAQ() {
         <p className="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
           Tem outra dúvida?{" "}
           <a
-            href="mailto:contato@gasolinha.app"
+            href="https://wa.me/5531991848090?text=Ol%C3%A1%2C%20gostaria%20de%20saber%20mais%20sobre%20o%20Gasolinha!%20Podemos%20conversar%3F!"
             className="font-medium text-foreground underline underline-offset-4"
           >
             Entre em contato

@@ -5,7 +5,25 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Car, Bike, Wrench, Plus } from "lucide-react";
+import {
+  Car,
+  Bike,
+  Wrench,
+  Plus,
+  Fuel,
+  ChevronRight,
+  Gauge,
+} from "lucide-react";
+
+type Refuel = {
+  id: string;
+  odometer: number;
+  liters: number;
+  total_cost: number;
+  fuel_type: string;
+  km_per_liter: number | null;
+  date: string;
+};
 
 type Vehicle = {
   id: string;
@@ -14,6 +32,7 @@ type Vehicle = {
   fuel_types: string[];
   is_active: boolean;
   created_at: string;
+  refuels: Refuel[];
 };
 
 const vehicleTypeIcon: Record<string, typeof Car> = {
@@ -37,6 +56,31 @@ function fuelLabel(fuel: string): string {
   return labels[fuel] || fuel;
 }
 
+function getVehicleStats(refuels: Refuel[]) {
+  if (refuels.length === 0) return null;
+
+  const sorted = [...refuels].sort(
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+  );
+  const lastRefuel = sorted[0];
+
+  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
+  const avgKmL =
+    withKmL.length > 0
+      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
+      : null;
+
+  const now = new Date();
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+    .toISOString()
+    .split("T")[0];
+  const monthSpending = refuels
+    .filter((r) => r.date >= monthStart)
+    .reduce((sum, r) => sum + Number(r.total_cost), 0);
+
+  return { lastRefuel, avgKmL, monthSpending };
+}
+
 export default function DashboardPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,12 +95,12 @@ export default function DashboardPage() {
 
       const { data } = await supabase
         .from("vehicles")
-        .select("*")
+        .select("*, refuels(*)")
         .eq("user_id", user.id)
         .eq("is_active", true)
         .order("created_at", { ascending: false });
 
-      setVehicles(data || []);
+      setVehicles((data as Vehicle[]) || []);
       setLoading(false);
     }
     fetchVehicles();
@@ -95,28 +139,86 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
+        <Button size="sm" render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}>
+          <Plus className="size-4 mr-1" />
+          Novo abastecimento
+        </Button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         {vehicles.map((vehicle) => {
           const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+          const stats = getVehicleStats(vehicle.refuels);
           return (
-            <Card key={vehicle.id}>
-              <CardContent>
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-primary/10 p-2">
-                    <Icon className="size-5 text-primary" />
+            <Link key={vehicle.id} href={`/vehicles/${vehicle.id}`}>
+              <Card className="transition-colors hover:bg-muted/50 cursor-pointer">
+                <CardContent>
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="rounded-lg bg-primary/10 p-2">
+                        <Icon className="size-5 text-primary" />
+                      </div>
+                      <div>
+                        <h3 className="font-medium">{vehicle.name}</h3>
+                        <p className="text-xs text-muted-foreground">
+                          {vehicleTypeLabel[vehicle.type]} ·{" "}
+                          {vehicle.fuel_types.map(fuelLabel).join(", ")}
+                        </p>
+                      </div>
+                    </div>
+                    <ChevronRight className="size-4 text-muted-foreground mt-1 shrink-0" />
                   </div>
-                  <div>
-                    <h3 className="font-medium">{vehicle.name}</h3>
-                    <p className="text-xs text-muted-foreground">
-                      {vehicleTypeLabel[vehicle.type]} ·{" "}
-                      {vehicle.fuel_types.map(fuelLabel).join(", ")}
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+
+                  {stats ? (
+                    <div className="mt-4 grid grid-cols-3 gap-3">
+                      <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                        <div className="flex items-center justify-center gap-1 mb-1">
+                          <Gauge className="size-3 text-muted-foreground" />
+                        </div>
+                        <p className="text-sm font-semibold tabular-nums">
+                          {stats.avgKmL !== null
+                            ? stats.avgKmL.toFixed(1)
+                            : "—"}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          km/L médio
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                        <div className="flex items-center justify-center gap-1 mb-1">
+                          <Fuel className="size-3 text-muted-foreground" />
+                        </div>
+                        <p className="text-sm font-semibold tabular-nums">
+                          {stats.lastRefuel.date.split("-").reverse().slice(0, 2).join("/")}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          último
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                        <div className="flex items-center justify-center gap-1 mb-1">
+                          <span className="text-[10px] text-muted-foreground font-medium">R$</span>
+                        </div>
+                        <p className="text-sm font-semibold tabular-nums">
+                          {stats.monthSpending > 0
+                            ? stats.monthSpending.toFixed(0)
+                            : "—"}
+                        </p>
+                        <p className="text-[10px] text-muted-foreground">
+                          este mês
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 rounded-lg bg-muted/50 p-3 text-center">
+                      <p className="text-xs text-muted-foreground">
+                        Nenhum abastecimento registrado
+                      </p>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </Link>
           );
         })}
       </div>
