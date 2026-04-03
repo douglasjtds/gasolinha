@@ -23,6 +23,7 @@ type Refuel = {
   fuel_type: string;
   km_per_liter: number | null;
   date: string;
+  created_at: string;
 };
 
 type Vehicle = {
@@ -60,7 +61,9 @@ function getVehicleStats(refuels: Refuel[]) {
   if (refuels.length === 0) return null;
 
   const sorted = [...refuels].sort(
-    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    (a, b) =>
+      new Date(b.date).getTime() - new Date(a.date).getTime() ||
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
   );
   const lastRefuel = sorted[0];
 
@@ -139,7 +142,7 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
-        <Button size="sm" render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}>
+        <Button variant="secondary" size="sm" render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}>
           <Plus className="size-4 mr-1" />
           Novo abastecimento
         </Button>
@@ -155,8 +158,8 @@ export default function DashboardPage() {
                 <CardContent>
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="rounded-lg bg-primary/10 p-2">
-                        <Icon className="size-5 text-primary" />
+                      <div className="rounded-lg bg-secondary/10 p-2">
+                        <Icon className="size-5 text-secondary" />
                       </div>
                       <div>
                         <h3 className="font-medium">{vehicle.name}</h3>
@@ -173,7 +176,7 @@ export default function DashboardPage() {
                     <div className="mt-4 grid grid-cols-3 gap-3">
                       <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                         <div className="flex items-center justify-center gap-1 mb-1">
-                          <Gauge className="size-3 text-muted-foreground" />
+                          <Gauge className="size-3 text-secondary" />
                         </div>
                         <p className="text-sm font-semibold tabular-nums">
                           {stats.avgKmL !== null

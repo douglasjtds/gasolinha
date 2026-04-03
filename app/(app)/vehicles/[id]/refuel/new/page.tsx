@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
-import { ArrowLeft, AlertTriangle } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { UpsellScreen } from "@/components/upsell-screen";
 
 type Vehicle = {
   id: string;
@@ -209,27 +210,12 @@ export default function NewRefuelPage() {
 
   if (limitReached) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <div className="rounded-full bg-secondary/20 p-4 mb-4">
-          <AlertTriangle className="size-8 text-secondary" />
-        </div>
-        <h2 className="text-lg font-semibold text-foreground mb-2">
-          Limite atingido
-        </h2>
-        <p className="text-sm text-muted-foreground mb-2 max-w-xs">
-          O plano gratuito permite até 5 abastecimentos.
-        </p>
-        <p className="text-sm text-muted-foreground mb-6 max-w-xs">
-          Em breve, planos pagos com registros ilimitados!
-        </p>
-        <Button
-          variant="outline"
-          render={<Link href={`/vehicles/${vehicleId}`} />}
-        >
-          <ArrowLeft className="size-4 mr-2" />
-          Voltar ao veículo
-        </Button>
-      </div>
+      <UpsellScreen
+        type="refuel"
+        backHref={`/vehicles/${vehicleId}`}
+        usageCount={refuelCount}
+        usageLimit={5}
+      />
     );
   }
 
@@ -303,6 +289,26 @@ export default function NewRefuelPage() {
             ) : null}
           </div>
 
+          {/* Total cost */}
+          <div>
+            <Label
+              htmlFor="total-cost"
+              className="text-xs font-medium text-muted-foreground mb-1.5"
+            >
+              Valor do abastecimento (R$)
+            </Label>
+            <Input
+              id="total-cost"
+              type="number"
+              inputMode="decimal"
+              step="0.01"
+              placeholder="Ex: 250.00"
+              value={totalCost}
+              onChange={(e) => setTotalCost(e.target.value)}
+              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
+            />
+          </div>
+
           {/* Liters */}
           <div>
             <Label
@@ -319,26 +325,6 @@ export default function NewRefuelPage() {
               placeholder="Ex: 42.5"
               value={liters}
               onChange={(e) => setLiters(e.target.value)}
-              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
-            />
-          </div>
-
-          {/* Total cost */}
-          <div>
-            <Label
-              htmlFor="total-cost"
-              className="text-xs font-medium text-muted-foreground mb-1.5"
-            >
-              Valor total (R$)
-            </Label>
-            <Input
-              id="total-cost"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              placeholder="Ex: 250.00"
-              value={totalCost}
-              onChange={(e) => setTotalCost(e.target.value)}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>

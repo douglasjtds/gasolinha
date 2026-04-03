@@ -97,7 +97,8 @@ export default function VehicleDetailPage() {
           .select("*")
           .eq("vehicle_id", vehicleId)
           .eq("user_id", user.id)
-          .order("date", { ascending: false }),
+          .order("date", { ascending: false })
+          .order("created_at", { ascending: false }),
       ]);
 
       if (!vehicleRes.data) {
@@ -157,8 +158,8 @@ export default function VehicleDetailPage() {
 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-primary/10 p-2.5">
-              <Icon className="size-6 text-primary" />
+            <div className="rounded-lg bg-secondary/10 p-2.5">
+              <Icon className="size-6 text-secondary" />
             </div>
             <div>
               <h1 className="text-xl font-semibold">{vehicle.name}</h1>
@@ -185,7 +186,7 @@ export default function VehicleDetailPage() {
           </Card>
           <Card size="sm">
             <CardContent className="text-center">
-              <Banknote className="size-4 text-primary mx-auto mb-1" />
+              <Banknote className="size-4 text-secondary mx-auto mb-1" />
               <p className="text-lg font-bold tabular-nums">
                 {monthSpending > 0
                   ? `R$ ${monthSpending.toFixed(0)}`
@@ -196,7 +197,7 @@ export default function VehicleDetailPage() {
           </Card>
           <Card size="sm">
             <CardContent className="text-center">
-              <MapPin className="size-4 text-primary mx-auto mb-1" />
+              <MapPin className="size-4 text-secondary mx-auto mb-1" />
               <p className="text-lg font-bold tabular-nums">
                 {totalKm !== null && totalKm > 0
                   ? totalKm.toLocaleString("pt-BR")
@@ -208,14 +209,31 @@ export default function VehicleDetailPage() {
         </div>
       )}
 
-      {/* Refuel CTA */}
-      <Button
-        className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all mb-6"
-        render={<Link href={`/vehicles/${vehicleId}/refuel/new`} />}
-      >
-        <Plus className="size-4 mr-2" />
-        Novo abastecimento
-      </Button>
+      {/* Usage counter + Refuel CTA */}
+      <div className="mb-6 space-y-3">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
+          <span>Registros usados</span>
+          <span className="tabular-nums font-medium">
+            {refuels.length} de 5
+          </span>
+        </div>
+        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all ${
+              refuels.length >= 5 ? "bg-destructive" : "bg-secondary"
+            }`}
+            style={{ width: `${Math.min((refuels.length / 5) * 100, 100)}%` }}
+          />
+        </div>
+        <Button
+          variant="secondary"
+          className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+          render={<Link href={`/vehicles/${vehicleId}/refuel/new`} />}
+        >
+          <Plus className="size-4 mr-2" />
+          Novo abastecimento
+        </Button>
+      </div>
 
       {/* Refuel History */}
       <div>

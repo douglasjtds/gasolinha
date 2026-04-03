@@ -10,7 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
-import { Car, Bike, Wrench, AlertTriangle, ArrowLeft } from "lucide-react";
+import { Car, Bike, Wrench, ArrowLeft } from "lucide-react";
+import { UpsellScreen } from "@/components/upsell-screen";
 
 const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
@@ -33,6 +34,7 @@ export default function NewVehiclePage() {
   const [error, setError] = useState("");
   const [checkingLimit, setCheckingLimit] = useState(true);
   const [limitReached, setLimitReached] = useState(false);
+  const [vehicleCount, setVehicleCount] = useState(0);
 
   useEffect(() => {
     async function checkVehicleLimit() {
@@ -51,7 +53,9 @@ export default function NewVehiclePage() {
         .eq("user_id", user.id)
         .eq("is_active", true);
 
-      if (count !== null && count >= 1) {
+      const vehicleNum = count ?? 0;
+      setVehicleCount(vehicleNum);
+      if (vehicleNum >= 1) {
         setLimitReached(true);
       }
       setCheckingLimit(false);
@@ -133,22 +137,12 @@ export default function NewVehiclePage() {
 
   if (limitReached) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 text-center">
-        <div className="rounded-full bg-secondary/20 p-4 mb-4">
-          <AlertTriangle className="size-8 text-secondary" />
-        </div>
-        <h2 className="text-lg font-semibold text-foreground mb-2">
-          Limite atingido
-        </h2>
-        <p className="text-sm text-muted-foreground mb-6 max-w-xs">
-          O plano gratuito permite apenas 1 veículo. Em breve, planos pagos com
-          mais veículos!
-        </p>
-        <Button variant="outline" render={<Link href="/dashboard" />}>
-          <ArrowLeft className="size-4 mr-2" />
-          Voltar ao dashboard
-        </Button>
-      </div>
+      <UpsellScreen
+        type="vehicle"
+        backHref="/dashboard"
+        usageCount={vehicleCount}
+        usageLimit={1}
+      />
     );
   }
 

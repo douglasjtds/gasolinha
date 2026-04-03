@@ -7,7 +7,7 @@ Ordem de execução baseada em dependências:
 - [x] **2. Cadastro de Veículo** — Formulário + validação free tier (1 veículo)
 - [x] **3. Dashboard** — Tela principal logada com visão geral dos veículos
 - [x] **4. Registro de Abastecimento** — Formulário com cálculo automático de km/L
-- [ ] **5. Histórico de Abastecimentos** — Lista cronológica por veículo
-- [ ] **6. Tela de Upsell** — Contador de uso + captura de interesse ao atingir limite
+- [x] **5. Histórico de Abastecimentos** — Lista cronológica por veículo
+- [x] **6. Tela de Upsell** — Contador de uso + captura de interesse ao atingir limite
 - [ ] **7. Deletar Abastecimento** — Exclusão com confirmação
 - [ ] **8. Melhorias no PWA** — Cache offline e prompt de instalação
