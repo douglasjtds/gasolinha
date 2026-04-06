@@ -50,6 +50,9 @@ export default function NewRefuelPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const sanitizeDecimal = (value: string) => value.replace(/[^0-9.,]/g, "");
+  const toNumber = (value: string) => parseFloat(value.replace(",", "."));
+
   useEffect(() => {
     async function fetchData() {
       const supabase = createClient();
@@ -113,8 +116,8 @@ export default function NewRefuelPage() {
     setError("");
 
     const odoVal = parseFloat(odometer);
-    const litersVal = parseFloat(liters);
-    const costVal = parseFloat(totalCost);
+    const litersVal = toNumber(liters);
+    const costVal = toNumber(totalCost);
 
     if (!odoVal || odoVal <= 0) {
       setError("Informe o odômetro atual.");
@@ -223,8 +226,8 @@ export default function NewRefuelPage() {
 
   // Preview calculated values
   const odoVal = parseFloat(odometer);
-  const litersVal = parseFloat(liters);
-  const costVal = parseFloat(totalCost);
+  const litersVal = toNumber(liters);
+  const costVal = toNumber(totalCost);
   const previewKmDriven =
     previousRefuel && odoVal > previousRefuel.odometer
       ? odoVal - previousRefuel.odometer

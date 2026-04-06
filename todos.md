@@ -9,5 +9,5 @@ Ordem de execução baseada em dependências:
 - [x] **4. Registro de Abastecimento** — Formulário com cálculo automático de km/L
 - [x] **5. Histórico de Abastecimentos** — Lista cronológica por veículo
 - [x] **6. Tela de Upsell** — Contador de uso + captura de interesse ao atingir limite
-- [ ] **7. Deletar Abastecimento** — Exclusão com confirmação
+- [x] **7. Editar/Deletar Abastecimento** — Swipe-to-reveal com edição e exclusão com confirmação
 - [ ] **8. Melhorias no PWA** — Cache offline e prompt de instalação

@@ -1,11 +1,25 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { toast } from "sonner";
+import {
+  SwipeableRow,
+  type SwipeableRowHandle,
+} from "@/components/swipeable-row";
+import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
 import {
   Car,
   Bike,
@@ -16,6 +30,8 @@ import {
   Fuel,
   Banknote,
   MapPin,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 
 type Refuel = {
@@ -73,6 +89,10 @@ export default function VehicleDetailPage() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [refuels, setRefuels] = useState<Refuel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<Refuel | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
   useEffect(() => {
     async function fetchData() {
@@ -112,6 +132,63 @@ export default function VehicleDetailPage() {
     }
     fetchData();
   }, [vehicleId, router]);
+
+  const handleOpenRow = useCallback(
+    (id: string) => {
+      // Close previously open row
+      if (openRowId && openRowId !== id) {
+        rowRefs.current.get(openRowId)?.close();
+      }
+      setOpenRowId(id);
+    },
+    [openRowId]
+  );
+
+  const handleDelete = useCallback(async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("refuels")
+      .delete()
+      .eq("id", deleteTarget.id);
+
+    if (error) {
+      toast.error("Erro ao excluir abastecimento.");
+      setDeleting(false);
+      return;
+    }
+
+    // Recalculate neighbor if needed
+    const deletedIndex = refuels.findIndex((r) => r.id === deleteTarget.id);
+    const recalc = getRecalculationAfterDelete(refuels, deletedIndex);
+
+    if (recalc) {
+      await supabase
+        .from("refuels")
+        .update(recalc.updates)
+        .eq("id", recalc.refuelId);
+    }
+
+    // Update local state
+    setRefuels((prev) => {
+      const next = prev.filter((r) => r.id !== deleteTarget.id);
+      if (recalc) {
+        return next.map((r) =>
+          r.id === recalc.refuelId
+            ? { ...r, ...recalc.updates }
+            : r
+        );
+      }
+      return next;
+    });
+
+    toast.success("Abastecimento excluído.");
+    setDeleteTarget(null);
+    setDeleting(false);
+    setOpenRowId(null);
+  }, [deleteTarget, refuels]);
 
   if (loading || !vehicle) {
     return (
@@ -265,50 +342,136 @@ export default function VehicleDetailPage() {
         ) : (
           <div className="space-y-2">
             {refuels.map((refuel) => (
-              <Card key={refuel.id} size="sm">
-                <CardContent>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <div className="rounded-lg bg-muted p-2">
-                        <Fuel className="size-4 text-muted-foreground" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium tabular-nums">
-                            {Number(refuel.liters).toFixed(1)}L
-                          </p>
-                          <span className="text-muted-foreground">·</span>
-                          <p className="text-sm text-muted-foreground tabular-nums">
-                            R$ {Number(refuel.total_cost).toFixed(2)}
+              <SwipeableRow
+                key={refuel.id}
+                ref={(handle) => {
+                  if (handle) rowRefs.current.set(refuel.id, handle);
+                  else rowRefs.current.delete(refuel.id);
+                }}
+                onOpen={() => handleOpenRow(refuel.id)}
+                onClose={() =>
+                  setOpenRowId((prev) => (prev === refuel.id ? null : prev))
+                }
+                actions={
+                  <>
+                    <Link
+                      href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
+                      className="flex flex-1 flex-col items-center justify-center gap-1 bg-secondary text-secondary-foreground"
+                    >
+                      <Pencil className="size-4" />
+                      <span className="text-[10px] font-medium">Editar</span>
+                    </Link>
+                    <button
+                      onClick={() => setDeleteTarget(refuel)}
+                      className="flex flex-1 flex-col items-center justify-center gap-1 bg-destructive text-white"
+                    >
+                      <Trash2 className="size-4" />
+                      <span className="text-[10px] font-medium">Excluir</span>
+                    </button>
+                  </>
+                }
+              >
+                <Card size="sm" className="group/row">
+                  <CardContent>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-lg bg-muted p-2">
+                          <Fuel className="size-4 text-muted-foreground" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <p className="text-sm font-medium tabular-nums">
+                              {Number(refuel.liters).toFixed(1)}L
+                            </p>
+                            <span className="text-muted-foreground">·</span>
+                            <p className="text-sm text-muted-foreground tabular-nums">
+                              R$ {Number(refuel.total_cost).toFixed(2)}
+                            </p>
+                          </div>
+                          <p className="text-xs text-muted-foreground">
+                            {formatDate(refuel.date)} ·{" "}
+                            {fuelLabel(refuel.fuel_type)}
+                            {refuel.km_driven !== null && (
+                              <> · {Number(refuel.km_driven).toFixed(0)} km</>
+                            )}
                           </p>
                         </div>
-                        <p className="text-xs text-muted-foreground">
-                          {formatDate(refuel.date)} · {fuelLabel(refuel.fuel_type)}
-                          {refuel.km_driven !== null && (
-                            <> · {Number(refuel.km_driven).toFixed(0)} km</>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {/* Desktop hover actions */}
+                        <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                          <Link
+                            href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
+                            className="rounded-lg p-1.5 text-muted-foreground hover:text-secondary hover:bg-secondary/10 transition-colors"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Link>
+                          <button
+                            onClick={() => setDeleteTarget(refuel)}
+                            className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        </div>
+                        <div className="text-right">
+                          {refuel.km_per_liter !== null ? (
+                            <>
+                              <p className="text-sm font-semibold tabular-nums">
+                                {Number(refuel.km_per_liter).toFixed(1)}
+                              </p>
+                              <p className="text-[10px] text-muted-foreground">
+                                km/L
+                              </p>
+                            </>
+                          ) : (
+                            <p className="text-xs text-muted-foreground">Base</p>
                           )}
-                        </p>
+                        </div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      {refuel.km_per_liter !== null ? (
-                        <>
-                          <p className="text-sm font-semibold tabular-nums">
-                            {Number(refuel.km_per_liter).toFixed(1)}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">km/L</p>
-                        </>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Base</p>
-                      )}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
+                  </CardContent>
+                </Card>
+              </SwipeableRow>
             ))}
           </div>
         )}
       </div>
+
+      {/* Delete confirmation dialog */}
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Excluir abastecimento?</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir o abastecimento de{" "}
+              {deleteTarget ? formatDate(deleteTarget.date) : ""}? Esta ação não
+              pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+              disabled={deleting}
+              className="active:scale-[0.98] transition-all"
+            >
+              {deleting ? "Excluindo..." : "Excluir"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleting}
+            >
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
