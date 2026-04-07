@@ -409,7 +409,7 @@ export default function EditRefuelPage() {
                 const v = e.target.value;
                 setDate(v && v > today ? today : v);
               }}
-              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary"
+              className="w-fit bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary"
             />
           </div>
 
