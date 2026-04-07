@@ -64,6 +64,7 @@ export default function EditRefuelPage() {
   const [loading, setLoading] = useState(false);
 
   const today = new Date().toLocaleDateString("en-CA");
+  const sanitizeDecimal = (value: string) => value.replace(/[^0-9.,]/g, "");
   const toNumber = (value: string) => parseFloat(value.replace(",", "."));
 
   useEffect(() => {
@@ -328,12 +329,11 @@ export default function EditRefuelPage() {
             </Label>
             <Input
               id="total-cost"
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              placeholder="Ex: 250.00"
+              placeholder="Ex: 250,00"
               value={totalCost}
-              onChange={(e) => setTotalCost(e.target.value)}
+              onChange={(e) => setTotalCost(sanitizeDecimal(e.target.value))}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
@@ -348,12 +348,11 @@ export default function EditRefuelPage() {
             </Label>
             <Input
               id="liters"
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              placeholder="Ex: 42.5"
+              placeholder="Ex: 42,5"
               value={liters}
-              onChange={(e) => setLiters(e.target.value)}
+              onChange={(e) => setLiters(sanitizeDecimal(e.target.value))}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>

@@ -261,7 +261,7 @@ export default function NewRefuelPage() {
               htmlFor="odometer"
               className="text-xs font-medium text-muted-foreground mb-1.5"
             >
-              Odômetro (km)
+              Odômetro total (km)
             </Label>
             {previousRefuel && (
               <p className="text-xs text-muted-foreground mb-1.5 tabular-nums">
@@ -302,12 +302,11 @@ export default function NewRefuelPage() {
             </Label>
             <Input
               id="total-cost"
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              placeholder="Ex: 250.00"
+              placeholder="Ex: 250,00"
               value={totalCost}
-              onChange={(e) => setTotalCost(e.target.value)}
+              onChange={(e) => setTotalCost(sanitizeDecimal(e.target.value))}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
@@ -322,12 +321,11 @@ export default function NewRefuelPage() {
             </Label>
             <Input
               id="liters"
-              type="number"
+              type="text"
               inputMode="decimal"
-              step="0.01"
-              placeholder="Ex: 42.5"
+              placeholder="Ex: 42,5"
               value={liters}
-              onChange={(e) => setLiters(e.target.value)}
+              onChange={(e) => setLiters(sanitizeDecimal(e.target.value))}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
