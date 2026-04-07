@@ -145,6 +145,10 @@ export default function NewRefuelPage() {
       setError("Informe a data.");
       return;
     }
+    if (date > today) {
+      setError("A data não pode ser futura.");
+      return;
+    }
 
     setLoading(true);
 
@@ -374,7 +378,10 @@ export default function NewRefuelPage() {
               type="date"
               value={date}
               max={today}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDate(v && v > today ? today : v);
+              }}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary"
             />
           </div>
