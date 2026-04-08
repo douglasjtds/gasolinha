@@ -10,7 +10,7 @@ const benefits = [
 
 export function Solution() {
   return (
-    <section className="relative py-12 md:py-20">
+    <section className="relative overflow-hidden py-12 md:py-20">
       {/* Decorative blob */}
       <div className="pointer-events-none absolute -top-10 right-0 h-64 w-64 translate-x-1/2 rounded-full bg-secondary/10 blur-3xl" />
 

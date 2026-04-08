@@ -115,6 +115,10 @@ function getIsStandalone(): boolean {
   return nav.standalone === true;
 }
 
+function getIsMobile(): boolean {
+  return window.matchMedia("(max-width: 767px)").matches;
+}
+
 function getFalse() {
   return false;
 }
@@ -135,9 +139,11 @@ export function InstallPromptBanner({ vehicleCount }: Props) {
     getIsStandalone,
     getFalse
   );
+  const isMobile = useSyncExternalStore(noopSubscribe, getIsMobile, getFalse);
   const [showIOSDialog, setShowIOSDialog] = useState(false);
 
   if (vehicleCount === 0) return null;
+  if (!isMobile) return null;
   if (isStandalone) return null;
   if (dismissed) return null;
   if (!isIOS && !deferredPrompt) return null;
