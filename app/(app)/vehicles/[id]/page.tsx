@@ -20,6 +20,7 @@ import {
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
 import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
+import { readCache, writeCache } from "@/lib/offline-cache";
 import {
   Car,
   Bike,
@@ -105,6 +106,16 @@ export default function VehicleDetailPage() {
         return;
       }
 
+      const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
+      const cached = readCache<{ vehicle: Vehicle; refuels: Refuel[] }>(
+        cacheKey
+      );
+      if (cached) {
+        setVehicle(cached.data.vehicle);
+        setRefuels(cached.data.refuels);
+        setLoading(false);
+      }
+
       const [vehicleRes, refuelsRes] = await Promise.all([
         supabase
           .from("vehicles")
@@ -122,12 +133,17 @@ export default function VehicleDetailPage() {
       ]);
 
       if (!vehicleRes.data) {
-        router.push("/dashboard");
+        if (!cached) router.push("/dashboard");
         return;
       }
 
+      const freshRefuels = refuelsRes.data || [];
       setVehicle(vehicleRes.data);
-      setRefuels(refuelsRes.data || []);
+      setRefuels(freshRefuels);
+      writeCache(cacheKey, {
+        vehicle: vehicleRes.data,
+        refuels: freshRefuels,
+      });
       setLoading(false);
     }
     fetchData();
@@ -172,23 +188,30 @@ export default function VehicleDetailPage() {
     }
 
     // Update local state
+    let nextRefuels: Refuel[] = [];
     setRefuels((prev) => {
       const next = prev.filter((r) => r.id !== deleteTarget.id);
-      if (recalc) {
-        return next.map((r) =>
-          r.id === recalc.refuelId
-            ? { ...r, ...recalc.updates }
-            : r
-        );
-      }
-      return next;
+      const updated = recalc
+        ? next.map((r) =>
+            r.id === recalc.refuelId ? { ...r, ...recalc.updates } : r
+          )
+        : next;
+      nextRefuels = updated;
+      return updated;
     });
+
+    if (vehicle) {
+      writeCache(`gasolinha:cache:vehicle:${vehicleId}`, {
+        vehicle,
+        refuels: nextRefuels,
+      });
+    }
 
     toast.success("Abastecimento excluído.");
     setDeleteTarget(null);
     setDeleting(false);
     setOpenRowId(null);
-  }, [deleteTarget, refuels]);
+  }, [deleteTarget, refuels, vehicle, vehicleId]);
 
   if (loading || !vehicle) {
     return (

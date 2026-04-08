@@ -5,6 +5,8 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { OfflineIndicator } from "@/components/offline-indicator";
+import { clearCache } from "@/lib/offline-cache";
 import { LogOut } from "lucide-react";
 
 export default function AppLayout({
@@ -16,6 +18,7 @@ export default function AppLayout({
 
   const handleLogout = async () => {
     const supabase = createClient();
+    clearCache("gasolinha:cache:");
     await supabase.auth.signOut();
     router.push("/login");
   };
@@ -47,6 +50,8 @@ export default function AppLayout({
           </Button>
         </div>
       </header>
+
+      <OfflineIndicator />
 
       <main className="max-w-5xl mx-auto px-4 md:px-8 py-6">
         {children}

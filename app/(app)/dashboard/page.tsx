@@ -5,6 +5,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { InstallPromptBanner } from "@/components/install-prompt-banner";
+import { readCache, writeCache } from "@/lib/offline-cache";
 import {
   Car,
   Bike,
@@ -96,14 +98,28 @@ export default function DashboardPage() {
       } = await supabase.auth.getUser();
       if (!user) return;
 
-      const { data } = await supabase
+      const cacheKey = `gasolinha:cache:dashboard:${user.id}`;
+      const cached = readCache<Vehicle[]>(cacheKey);
+      if (cached) {
+        setVehicles(cached.data);
+        setLoading(false);
+      }
+
+      const { data, error } = await supabase
         .from("vehicles")
         .select("*, refuels(*)")
         .eq("user_id", user.id)
         .eq("is_active", true)
         .order("created_at", { ascending: false });
 
-      setVehicles((data as Vehicle[]) || []);
+      if (error) {
+        if (!cached) setLoading(false);
+        return;
+      }
+
+      const fresh = (data as Vehicle[]) || [];
+      setVehicles(fresh);
+      writeCache(cacheKey, fresh);
       setLoading(false);
     }
     fetchVehicles();
@@ -140,6 +156,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      <InstallPromptBanner vehicleCount={vehicles.length} />
+
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
         <Button variant="secondary" size="sm" render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}>
