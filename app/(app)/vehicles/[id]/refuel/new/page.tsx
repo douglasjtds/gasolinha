@@ -327,36 +327,42 @@ export default function NewRefuelPage() {
             onTouchEnd={handleTouchEnd}
             className="touch-pan-y"
           >
-            {previousRefuel && (
-              <RadioGroup
-                value={odometerMode}
-                onValueChange={(v) => handleModeChange(v as OdometerMode)}
-                className="grid grid-cols-2 gap-2 mb-3"
+            <div className="flex items-center justify-between mb-1.5">
+              <Label
+                htmlFor="odometer"
+                className="text-xs font-medium text-muted-foreground"
               >
-                {(["total", "partial"] as const).map((mode) => {
-                  const isSelected = odometerMode === mode;
-                  return (
-                    <label
-                      key={mode}
-                      className={`flex items-center justify-center rounded-xl border-2 py-2 cursor-pointer transition-colors text-xs font-medium select-none ${
-                        isSelected
-                          ? "border-secondary bg-secondary/10 text-secondary"
-                          : "border-zinc-200 hover:border-zinc-300 text-foreground"
-                      }`}
-                    >
-                      <RadioGroupItem value={mode} className="sr-only" />
-                      {mode === "total" ? "Total" : "Parcial"}
-                    </label>
-                  );
-                })}
-              </RadioGroup>
-            )}
-            <Label
-              htmlFor="odometer"
-              className="text-xs font-medium text-muted-foreground mb-1.5"
-            > 
-            Odômetro (km)
-            </Label>
+                {previousRefuel && odometerMode === "partial"
+                  ? "Odômetro parcial (km)"
+                  : "Odômetro total (km)"}
+              </Label>
+              {previousRefuel && (
+                <div
+                  role="group"
+                  aria-label="Modo de entrada do odômetro"
+                  className="inline-flex items-center rounded-lg bg-zinc-100 p-0.5"
+                >
+                  {(["total", "partial"] as const).map((mode) => {
+                    const isSelected = odometerMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => handleModeChange(mode)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                          isSelected
+                            ? "bg-white text-secondary shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {mode === "total" ? "Total" : "Parcial"}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             {previousRefuel && (
               <p className="text-xs text-muted-foreground mb-1.5 tabular-nums">
                 Último: {Number(previousRefuel.odometer).toLocaleString("pt-BR")} km
