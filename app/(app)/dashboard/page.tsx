@@ -6,7 +6,9 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { InstallPromptBanner } from "@/components/install-prompt-banner";
+import { PlanStatusCard } from "@/components/plan-status-card";
 import { readCache, writeCache } from "@/lib/offline-cache";
+import { PLANS, isPlan, type Plan } from "@/lib/plans";
 import {
   Car,
   Bike,
@@ -88,10 +90,11 @@ function getVehicleStats(refuels: Refuel[]) {
 
 export default function DashboardPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [plan, setPlan] = useState<Plan>("free");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    async function fetchVehicles() {
+    async function fetchData() {
       const supabase = createClient();
       const {
         data: { user },
@@ -105,24 +108,28 @@ export default function DashboardPage() {
         setLoading(false);
       }
 
-      const { data, error } = await supabase
-        .from("vehicles")
-        .select("*, refuels(*)")
-        .eq("user_id", user.id)
-        .eq("is_active", true)
-        .order("created_at", { ascending: false });
+      const [vehiclesRes, profileRes] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("*, refuels(*)")
+          .eq("user_id", user.id)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false }),
+        supabase.from("profiles").select("plan").eq("id", user.id).single(),
+      ]);
 
-      if (error) {
+      if (vehiclesRes.error) {
         if (!cached) setLoading(false);
         return;
       }
 
-      const fresh = (data as Vehicle[]) || [];
+      const fresh = (vehiclesRes.data as Vehicle[]) || [];
       setVehicles(fresh);
       writeCache(cacheKey, fresh);
+      if (isPlan(profileRes.data?.plan)) setPlan(profileRes.data!.plan);
       setLoading(false);
     }
-    fetchVehicles();
+    fetchData();
   }, []);
 
   if (loading) {
@@ -154,16 +161,36 @@ export default function DashboardPage() {
     );
   }
 
+  const canAddVehicle = vehicles.length < PLANS[plan].vehicleLimit;
+
   return (
     <div className="space-y-6">
       <InstallPromptBanner vehicleCount={vehicles.length} />
 
-      <div className="flex items-center justify-between">
+      <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
+
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
-        <Button variant="secondary" size="sm" render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}>
-          <Plus className="size-4 mr-1" />
-          Novo abastecimento
-        </Button>
+        <div className="flex items-center gap-2">
+          {canAddVehicle && (
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link href="/vehicles/new" />}
+            >
+              <Plus className="size-4 mr-1" />
+              Novo veículo
+            </Button>
+          )}
+          <Button
+            variant="secondary"
+            size="sm"
+            render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}
+          >
+            <Plus className="size-4 mr-1" />
+            Novo abastecimento
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">

@@ -12,6 +12,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { Car, Bike, Wrench, ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
+import {
+  PLANS,
+  isPlan,
+  isUnlimited,
+  nextPlan,
+  type Plan,
+} from "@/lib/plans";
 
 const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
@@ -35,6 +42,7 @@ export default function NewVehiclePage() {
   const [checkingLimit, setCheckingLimit] = useState(true);
   const [limitReached, setLimitReached] = useState(false);
   const [vehicleCount, setVehicleCount] = useState(0);
+  const [plan, setPlan] = useState<Plan>("free");
 
   useEffect(() => {
     async function checkVehicleLimit() {
@@ -47,15 +55,24 @@ export default function NewVehiclePage() {
         return;
       }
 
-      const { count } = await supabase
-        .from("vehicles")
-        .select("*", { count: "exact", head: true })
-        .eq("user_id", user.id)
-        .eq("is_active", true);
+      const [countRes, profileRes] = await Promise.all([
+        supabase
+          .from("vehicles")
+          .select("*", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("is_active", true),
+        supabase.from("profiles").select("plan").eq("id", user.id).single(),
+      ]);
 
-      const vehicleNum = count ?? 0;
+      const vehicleNum = countRes.count ?? 0;
+      const userPlan: Plan = isPlan(profileRes.data?.plan)
+        ? profileRes.data!.plan
+        : "free";
       setVehicleCount(vehicleNum);
-      if (vehicleNum >= 1) {
+      setPlan(userPlan);
+
+      const limit = PLANS[userPlan].vehicleLimit;
+      if (!isUnlimited(limit) && vehicleNum >= limit) {
         setLimitReached(true);
       }
       setCheckingLimit(false);
@@ -104,8 +121,9 @@ export default function NewVehiclePage() {
       .eq("user_id", user.id)
       .eq("is_active", true);
 
-    if (count !== null && count >= 1) {
-      setError("Limite de veículos atingido no plano gratuito.");
+    const limit = PLANS[plan].vehicleLimit;
+    if (!isUnlimited(limit) && count !== null && count >= limit) {
+      setError(`Limite de veículos atingido no plano ${PLANS[plan].name}.`);
       setLoading(false);
       return;
     }
@@ -141,7 +159,9 @@ export default function NewVehiclePage() {
         type="vehicle"
         backHref="/dashboard"
         usageCount={vehicleCount}
-        usageLimit={1}
+        usageLimit={PLANS[plan].vehicleLimit}
+        currentPlan={plan}
+        targetPlan={nextPlan(plan)}
       />
     );
   }

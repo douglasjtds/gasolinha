@@ -197,12 +197,20 @@
 | | Free | Básico | Pro |
 |---|---|---|---|
 | Preço | R$ 0 | ~R$ 9,90/mês | ~R$ 19,90/mês |
-| Veículos | 1 | 1 | Até 4 |
-| Registros | 5 | Ilimitados | Ilimitados |
+| Veículos | 1 | 2 | Até 4 |
+| Registros | 5 | 100 por veículo | Ilimitados |
 | Relatórios | ❌ | Básicos | Completos + filtros |
-| CTA | "Começar grátis" | "Assinar" | "Assinar" |
+| CTA | "Começar grátis" | "Registrar interesse" | "Registrar interesse" |
 
-**Nota:** Plano Empresarial (~R$120/mês) NÃO aparece no MVP. Adicionar quando a feature existir (v2). Pode ter um link "Precisa de mais? Fale conosco" abaixo dos cards.
+**Banner Enterprise (abaixo dos 3 cards):**
+
+- Card horizontal destacado com borda accent, dentro da mesma section `#precos`
+- Ícone de prédio, título "Tem uma frota?", subtítulo "Plano Enterprise sob medida para empresas com múltiplos veículos. Valor a combinar."
+- Dois CTAs lado a lado:
+  - "Enviar email" — `mailto:` para o email de suporte (definido em `lib/plans.ts` como `SUPPORT_EMAIL`)
+  - "WhatsApp" — reutiliza o número já usado em outros pontos da landing, com mensagem pré-preenchida de interesse no Enterprise
+
+**Fonte única:** as informações de todos os planos vivem em `lib/plans.ts` (`PLANS`, `PLAN_ORDER`, `PUBLIC_PLANS`). Tanto a landing quanto a área logada (`/account`) consomem essa mesma constante — qualquer mudança de limites, preço ou features acontece em um único lugar.
 
 **Layout:**
 - 3 cards lado a lado (desktop), com o intermediário levemente elevado/destacado
