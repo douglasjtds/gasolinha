@@ -1,23 +1,42 @@
 "use client";
 
+import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 
 export function OAuthButton() {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
   const handleGoogleLogin = async () => {
-    const supabase = createClient();
-    await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/callback`,
-      },
-    });
+    setError("");
+    setLoading(true);
+
+    try {
+      const supabase = createClient();
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+
+      if (oauthError) {
+        setError("Não foi possível conectar com o Google. Tente novamente.");
+        setLoading(false);
+      }
+    } catch {
+      setError("Não foi possível conectar com o Google. Tente novamente.");
+      setLoading(false);
+    }
   };
 
   return (
+    <>
     <Button
       type="button"
       variant="outline"
+      disabled={loading}
       className="w-full py-3 rounded-xl text-sm font-medium border-zinc-200 hover:bg-zinc-50"
       onClick={handleGoogleLogin}
     >
@@ -39,7 +58,11 @@ export function OAuthButton() {
           fill="#EA4335"
         />
       </svg>
-      Continuar com Google
+      {loading ? "Conectando..." : "Continuar com Google"}
     </Button>
+    {error && (
+      <p className="text-sm text-destructive mt-3">{error}</p>
+    )}
+    </>
   );
 }

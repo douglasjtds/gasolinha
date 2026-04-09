@@ -22,11 +22,23 @@ function translateAuthError(error: { message: string }): string {
   return "Erro ao entrar. Tente novamente.";
 }
 
-export function LoginForm() {
+function translateUrlError(code: string): string {
+  if (code === "oauth_failed")
+    return "Falha ao entrar com Google. Tente novamente.";
+  if (code === "otp_failed")
+    return "O link expirou ou já foi usado. Tente novamente.";
+  if (code === "missing_params")
+    return "Sessão inválida. Tente entrar novamente.";
+  return "";
+}
+
+export function LoginForm({ initialError }: { initialError?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(
+    initialError ? translateUrlError(initialError) : ""
+  );
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
