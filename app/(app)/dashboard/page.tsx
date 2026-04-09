@@ -2,9 +2,19 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { InstallPromptBanner } from "@/components/install-prompt-banner";
 import { PlanStatusCard } from "@/components/plan-status-card";
 import { readCache, writeCache } from "@/lib/offline-cache";
@@ -89,9 +99,12 @@ function getVehicleStats(refuels: Refuel[]) {
 }
 
 export default function DashboardPage() {
+  const router = useRouter();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [plan, setPlan] = useState<Plan>("free");
   const [loading, setLoading] = useState(true);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
 
   useEffect(() => {
     async function fetchData() {
@@ -162,6 +175,22 @@ export default function DashboardPage() {
   }
 
   const canAddVehicle = vehicles.length < PLANS[plan].vehicleLimit;
+  const needsVehiclePicker = vehicles.length > 1;
+
+  const handleNewRefuelClick = () => {
+    if (needsVehiclePicker) {
+      setSelectedVehicleId(vehicles[0].id);
+      setPickerOpen(true);
+    }
+  };
+
+  const confirmWithVehicle = (vehicleId: string) => {
+    if (!vehicleId) return;
+    setPickerOpen(false);
+    router.push(`/vehicles/${vehicleId}/refuel/new`);
+  };
+
+  const handlePickerContinue = () => confirmWithVehicle(selectedVehicleId);
 
   return (
     <div className="space-y-6">
@@ -169,27 +198,41 @@ export default function DashboardPage() {
 
       <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="space-y-3">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canAddVehicle && (
             <Button
               variant="outline"
               size="sm"
+              className="flex-1 min-w-0 sm:flex-none"
               render={<Link href="/vehicles/new" />}
             >
               <Plus className="size-4 mr-1" />
               Novo veículo
             </Button>
           )}
-          <Button
-            variant="secondary"
-            size="sm"
-            render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}
-          >
-            <Plus className="size-4 mr-1" />
-            Novo abastecimento
-          </Button>
+          {needsVehiclePicker ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1 min-w-0 sm:flex-none"
+              onClick={handleNewRefuelClick}
+            >
+              <Plus className="size-4 mr-1" />
+              Novo abastecimento
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1 min-w-0 sm:flex-none"
+              render={<Link href={`/vehicles/${vehicles[0].id}/refuel/new`} />}
+            >
+              <Plus className="size-4 mr-1" />
+              Novo abastecimento
+            </Button>
+          )}
         </div>
       </div>
 
@@ -270,6 +313,62 @@ export default function DashboardPage() {
           );
         })}
       </div>
+
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Qual veículo?</DialogTitle>
+            <DialogDescription>
+              Escolha o veículo para registrar o abastecimento.
+            </DialogDescription>
+          </DialogHeader>
+          <RadioGroup
+            value={selectedVehicleId}
+            onValueChange={setSelectedVehicleId}
+            className="gap-2"
+          >
+            {vehicles.map((vehicle) => {
+              const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+              const isSelected = selectedVehicleId === vehicle.id;
+              return (
+                <label
+                  key={vehicle.id}
+                  onDoubleClick={() => confirmWithVehicle(vehicle.id)}
+                  className={`flex items-center gap-3 rounded-xl border-2 p-3 cursor-pointer transition-colors select-none ${
+                    isSelected
+                      ? "border-primary bg-primary/5"
+                      : "border-zinc-200 hover:border-zinc-300"
+                  }`}
+                >
+                  <RadioGroupItem value={vehicle.id} className="sr-only" />
+                  <div className="rounded-lg bg-secondary/10 p-2">
+                    <Icon className="size-5 text-secondary" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium truncate">{vehicle.name}</p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {vehicleTypeLabel[vehicle.type]} ·{" "}
+                      {vehicle.fuel_types.map(fuelLabel).join(", ")}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </RadioGroup>
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              onClick={handlePickerContinue}
+              disabled={!selectedVehicleId}
+            >
+              Continuar
+            </Button>
+            <Button variant="outline" onClick={() => setPickerOpen(false)}>
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

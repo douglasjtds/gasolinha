@@ -41,6 +41,9 @@ yarn-error.log*
 .claude/
 skills-lock.json
 
+# Claude Skills
+.github/skills/
+
 # project tasks
 # todos.md
 
