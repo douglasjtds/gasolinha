@@ -1,13 +1,16 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { OfflineIndicator } from "@/components/offline-indicator";
 import { clearCache } from "@/lib/offline-cache";
-import { LogOut } from "lucide-react";
+import { PLANS, isPlan, type Plan } from "@/lib/plans";
+import { User, LogOut, ChevronDown } from "lucide-react";
 
 export default function AppLayout({
   children,
@@ -15,6 +18,38 @@ export default function AppLayout({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    async function fetchPlan() {
+      const supabase = createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase
+        .from("profiles")
+        .select("plan")
+        .eq("id", user.id)
+        .single();
+      setPlan(isPlan(data?.plan) ? data!.plan : "free");
+    }
+    fetchPlan();
+  }, []);
+
+  // Close menu on outside click
+  useEffect(() => {
+    if (!menuOpen) return;
+    function handleClick(e: MouseEvent) {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [menuOpen]);
 
   const handleLogout = async () => {
     const supabase = createClient();
@@ -40,22 +75,74 @@ export default function AppLayout({
             />
             <span>Gasolinha</span>
           </Link>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={handleLogout}
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <LogOut className="size-4" />
-          </Button>
+
+          <div className="flex items-center gap-2">
+            {plan && (
+              <Badge
+                variant="secondary"
+                className="text-[10px] uppercase hidden sm:inline-flex"
+              >
+                {PLANS[plan].name}
+              </Badge>
+            )}
+
+            <div className="relative" ref={menuRef}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setMenuOpen((v) => !v)}
+                className="text-muted-foreground hover:text-foreground gap-1"
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+              >
+                <User className="size-4" />
+                <ChevronDown className="size-3" />
+              </Button>
+
+              {menuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full mt-1 w-48 rounded-lg border border-border bg-popover shadow-lg overflow-hidden z-20"
+                >
+                  {plan && (
+                    <div className="px-3 py-2 border-b border-border sm:hidden">
+                      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                        Plano
+                      </p>
+                      <p className="text-sm font-medium">{PLANS[plan].name}</p>
+                    </div>
+                  )}
+                  <Link
+                    href="/account"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors"
+                    role="menuitem"
+                  >
+                    <User className="size-4 text-muted-foreground" />
+                    Minha conta
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors text-left"
+                  role="menuitem"
+                  >
+                    <LogOut className="size-4 text-muted-foreground" />
+                    Sair
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </header>
 
       <OfflineIndicator />
 
-      <main className="max-w-5xl mx-auto px-4 md:px-8 py-6">
-        {children}
-      </main>
+      <main className="max-w-5xl mx-auto px-4 md:px-8 py-6">{children}</main>
     </div>
   );
 }

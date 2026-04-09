@@ -11,6 +11,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
+import {
+  PLANS,
+  isPlan,
+  isUnlimited,
+  nextPlan,
+  type Plan,
+} from "@/lib/plans";
 
 type Vehicle = {
   id: string;
@@ -43,6 +50,7 @@ export default function NewRefuelPage() {
   const [refuelCount, setRefuelCount] = useState(0);
   const [checkingLimit, setCheckingLimit] = useState(true);
   const [limitReached, setLimitReached] = useState(false);
+  const [plan, setPlan] = useState<Plan>("free");
 
   const [odometer, setOdometer] = useState("");
   const [partialOdometer, setPartialOdometer] = useState("");
@@ -102,25 +110,32 @@ export default function NewRefuelPage() {
         return;
       }
 
-      // Fetch vehicle, previous refuel, and refuel count in parallel
-      const [vehicleRes, prevRefuelRes, countRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("id, name, type, fuel_types")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .single(),
-        supabase
-          .from("refuels")
-          .select("odometer")
-          .eq("vehicle_id", vehicleId)
-          .order("odometer", { ascending: false })
-          .limit(1),
-        supabase
-          .from("refuels")
-          .select("*", { count: "exact", head: true })
-          .eq("user_id", user.id),
-      ]);
+      // Fetch vehicle, previous refuel, refuel count (for this vehicle),
+      // and user plan in parallel
+      const [vehicleRes, prevRefuelRes, countRes, profileRes] =
+        await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("id, name, type, fuel_types")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .single(),
+          supabase
+            .from("refuels")
+            .select("odometer")
+            .eq("vehicle_id", vehicleId)
+            .order("odometer", { ascending: false })
+            .limit(1),
+          supabase
+            .from("refuels")
+            .select("*", { count: "exact", head: true })
+            .eq("vehicle_id", vehicleId),
+          supabase
+            .from("profiles")
+            .select("plan")
+            .eq("id", user.id)
+            .single(),
+        ]);
 
       if (!vehicleRes.data) {
         router.push("/dashboard");
@@ -141,8 +156,14 @@ export default function NewRefuelPage() {
       }
 
       const count = countRes.count ?? 0;
+      const userPlan: Plan = isPlan(profileRes.data?.plan)
+        ? profileRes.data!.plan
+        : "free";
       setRefuelCount(count);
-      if (count >= 5) {
+      setPlan(userPlan);
+
+      const limit = PLANS[userPlan].refuelLimitPerVehicle;
+      if (!isUnlimited(limit) && count >= limit) {
         setLimitReached(true);
       }
 
@@ -218,14 +239,17 @@ export default function NewRefuelPage() {
       return;
     }
 
-    // Double-check limit
+    // Double-check limit (per vehicle)
     const { count } = await supabase
       .from("refuels")
       .select("*", { count: "exact", head: true })
-      .eq("user_id", user.id);
+      .eq("vehicle_id", vehicleId);
 
-    if (count !== null && count >= 5) {
-      setError("Limite de abastecimentos atingido no plano gratuito.");
+    const limit = PLANS[plan].refuelLimitPerVehicle;
+    if (!isUnlimited(limit) && count !== null && count >= limit) {
+      setError(
+        `Limite de abastecimentos atingido no plano ${PLANS[plan].name}.`
+      );
       setLoading(false);
       return;
     }
@@ -278,7 +302,9 @@ export default function NewRefuelPage() {
         type="refuel"
         backHref={`/vehicles/${vehicleId}`}
         usageCount={refuelCount}
-        usageLimit={5}
+        usageLimit={PLANS[plan].refuelLimitPerVehicle}
+        currentPlan={plan}
+        targetPlan={nextPlan(plan)}
       />
     );
   }

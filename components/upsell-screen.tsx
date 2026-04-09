@@ -12,17 +12,25 @@ import {
   Sparkles,
   ArrowLeft,
   Check,
+  Mail,
+  MessageCircle,
 } from "lucide-react";
+import {
+  PLANS,
+  ENTERPRISE_MAILTO,
+  ENTERPRISE_WHATSAPP_URL,
+  type Plan,
+} from "@/lib/plans";
 
 const benefits = [
   {
     icon: Infinity,
-    label: "Registros ilimitados",
-    description: "Sem limite de abastecimentos",
+    label: "Mais abastecimentos",
+    description: "Registre mais sem se preocupar com limites",
   },
   {
     icon: Car,
-    label: "Múltiplos veículos",
+    label: "Mais veículos",
     description: "Controle toda a sua frota",
   },
   {
@@ -37,6 +45,8 @@ type UpsellScreenProps = {
   backHref: string;
   usageCount: number;
   usageLimit: number;
+  currentPlan: Plan;
+  targetPlan: Plan | null;
 };
 
 export function UpsellScreen({
@@ -44,9 +54,15 @@ export function UpsellScreen({
   backHref,
   usageCount,
   usageLimit,
+  currentPlan,
+  targetPlan,
 }: UpsellScreenProps) {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  const currentPlanName = PLANS[currentPlan].name;
+  const targetPlanName = targetPlan ? PLANS[targetPlan].name : null;
+  const isEnterpriseTarget = targetPlan === "enterprise";
 
   const title =
     type === "vehicle"
@@ -55,10 +71,13 @@ export function UpsellScreen({
 
   const subtitle =
     type === "vehicle"
-      ? `Seu plano gratuito permite ${usageLimit} veículo.`
-      : `Seu plano gratuito permite ${usageLimit} abastecimentos.`;
+      ? `Seu plano ${currentPlanName} permite ${usageLimit} ${
+          usageLimit === 1 ? "veículo" : "veículos"
+        }.`
+      : `Seu plano ${currentPlanName} permite ${usageLimit} abastecimentos por veículo.`;
 
   const handleInterest = async () => {
+    if (!targetPlan || isEnterpriseTarget) return;
     setSubmitting(true);
     try {
       const supabase = createClient();
@@ -69,11 +88,13 @@ export function UpsellScreen({
 
       await supabase.from("upgrade_interests").insert({
         user_id: user.id,
-        plan_interest: "pro",
+        plan_interest: targetPlan,
       });
 
       setSubmitted(true);
-      toast.success("Interesse registrado! Avisaremos quando os planos estiverem disponíveis.");
+      toast.success(
+        "Interesse registrado! Avisaremos quando os planos estiverem disponíveis."
+      );
     } catch {
       toast.error("Erro ao registrar interesse. Tente novamente.");
     } finally {
@@ -95,7 +116,7 @@ export function UpsellScreen({
       {/* Usage counter */}
       <div className="flex items-center gap-2 mb-6">
         <div className="flex gap-1">
-          {Array.from({ length: usageLimit }).map((_, i) => (
+          {Array.from({ length: Math.min(usageLimit, 10) }).map((_, i) => (
             <div
               key={i}
               className={`size-2 rounded-full ${
@@ -110,29 +131,34 @@ export function UpsellScreen({
       </div>
 
       {/* Benefits */}
-      <div className="w-full rounded-2xl border border-border bg-card p-5 mb-6">
-        <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
-          Desbloqueie com o plano Pro
-        </p>
-        <div className="space-y-4">
-          {benefits.map((benefit) => {
-            const Icon = benefit.icon;
-            return (
-              <div key={benefit.label} className="flex items-start gap-3 text-left">
-                <div className="rounded-lg bg-primary/10 p-1.5 mt-0.5">
-                  <Icon className="size-4 text-primary" />
+      {targetPlanName && (
+        <div className="w-full rounded-2xl border border-border bg-card p-5 mb-6">
+          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-4">
+            Desbloqueie com o plano {targetPlanName}
+          </p>
+          <div className="space-y-4">
+            {benefits.map((benefit) => {
+              const Icon = benefit.icon;
+              return (
+                <div
+                  key={benefit.label}
+                  className="flex items-start gap-3 text-left"
+                >
+                  <div className="rounded-lg bg-primary/10 p-1.5 mt-0.5">
+                    <Icon className="size-4 text-primary" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium">{benefit.label}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {benefit.description}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-sm font-medium">{benefit.label}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {benefit.description}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Report preview (blurred) */}
       <div className="w-full rounded-2xl border border-border bg-card p-5 mb-6 relative overflow-hidden">
@@ -161,28 +187,56 @@ export function UpsellScreen({
         </div>
         <div className="absolute inset-0 flex items-center justify-center bg-card/60">
           <span className="text-xs font-medium text-muted-foreground bg-card border border-border rounded-full px-3 py-1">
-            Disponível no plano Pro
+            {targetPlanName
+              ? `Disponível no plano ${targetPlanName}`
+              : "Em breve"}
           </span>
         </div>
       </div>
 
       {/* CTAs */}
       <div className="w-full space-y-3">
-        {submitted ? (
+        {isEnterpriseTarget ? (
+          <>
+            <Button
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+              render={<a href={ENTERPRISE_MAILTO} />}
+            >
+              <Mail className="size-4 mr-2" />
+              Fale com a gente por email
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium"
+              render={
+                <a
+                  href={ENTERPRISE_WHATSAPP_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
+            >
+              <MessageCircle className="size-4 mr-2" />
+              WhatsApp
+            </Button>
+          </>
+        ) : submitted ? (
           <div className="flex items-center justify-center gap-2 py-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
             <Check className="size-4" />
-            <span className="text-sm font-medium">
-              Interesse registrado!
-            </span>
+            <span className="text-sm font-medium">Interesse registrado!</span>
           </div>
         ) : (
-          <Button
-            onClick={handleInterest}
-            disabled={submitting}
-            className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
-          >
-            {submitting ? "Registrando..." : "Tenho interesse no plano Pro"}
-          </Button>
+          targetPlanName && (
+            <Button
+              onClick={handleInterest}
+              disabled={submitting}
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+            >
+              {submitting
+                ? "Registrando..."
+                : `Tenho interesse no plano ${targetPlanName}`}
+            </Button>
+          )
         )}
         <Button
           variant="ghost"
