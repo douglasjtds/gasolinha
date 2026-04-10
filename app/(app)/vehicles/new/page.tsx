@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
-import { Car, Bike, Wrench, ArrowLeft } from "lucide-react";
+import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
 import {
   PLANS,
@@ -23,7 +23,7 @@ import {
 const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
   { value: "motorcycle", label: "Moto", icon: Bike },
-  { value: "other", label: "Outro", icon: Wrench },
+  { value: "truck", label: "Caminhão", icon: Truck },
 ] as const;
 
 const fuelOptions = [
@@ -79,6 +79,13 @@ export default function NewVehiclePage() {
     }
     checkVehicleLimit();
   }, [router]);
+
+  const handleTypeChange = (newType: string) => {
+    setType(newType);
+    if (newType === "truck" && fuelTypes.length === 0) {
+      setFuelTypes(["diesel"]);
+    }
+  };
 
   const toggleFuel = (fuel: string) => {
     setFuelTypes((prev) =>
@@ -207,7 +214,7 @@ export default function NewVehiclePage() {
             </Label>
             <RadioGroup
               value={type}
-              onValueChange={setType}
+              onValueChange={handleTypeChange}
               className="grid grid-cols-3 gap-3"
             >
               {vehicleTypes.map((vt) => {

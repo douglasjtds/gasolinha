@@ -11,12 +11,12 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { clearCache } from "@/lib/offline-cache";
 import { toast } from "sonner";
-import { Car, Bike, Wrench, ArrowLeft } from "lucide-react";
+import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
 
 const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
   { value: "motorcycle", label: "Moto", icon: Bike },
-  { value: "other", label: "Outro", icon: Wrench },
+  { value: "truck", label: "Caminhão", icon: Truck },
 ] as const;
 
 const fuelOptions = [

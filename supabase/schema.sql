@@ -41,7 +41,7 @@ CREATE TABLE vehicles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('car', 'motorcycle', 'other')),
+  type TEXT NOT NULL CHECK (type IN ('car', 'motorcycle', 'truck')),
   fuel_types TEXT[] NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()

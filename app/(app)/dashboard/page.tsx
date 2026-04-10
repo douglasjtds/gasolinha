@@ -22,7 +22,7 @@ import { PLANS, isPlan, type Plan } from "@/lib/plans";
 import {
   Car,
   Bike,
-  Wrench,
+  Truck,
   Plus,
   Fuel,
   ChevronRight,
@@ -43,7 +43,7 @@ type Refuel = {
 type Vehicle = {
   id: string;
   name: string;
-  type: "car" | "motorcycle" | "other";
+  type: "car" | "motorcycle" | "truck";
   fuel_types: string[];
   is_active: boolean;
   created_at: string;
@@ -53,13 +53,13 @@ type Vehicle = {
 const vehicleTypeIcon: Record<string, typeof Car> = {
   car: Car,
   motorcycle: Bike,
-  other: Wrench,
+  truck: Truck,
 };
 
 const vehicleTypeLabel: Record<string, string> = {
   car: "Carro",
   motorcycle: "Moto",
-  other: "Outro",
+  truck: "Caminhão",
 };
 
 function fuelLabel(fuel: string): string {
@@ -238,7 +238,7 @@ export default function DashboardPage() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         {vehicles.map((vehicle) => {
-          const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+          const Icon = vehicleTypeIcon[vehicle.type] || Car;
           const stats = getVehicleStats(vehicle.refuels);
           return (
             <Link key={vehicle.id} href={`/vehicles/${vehicle.id}`}>
@@ -328,7 +328,7 @@ export default function DashboardPage() {
             className="gap-2"
           >
             {vehicles.map((vehicle) => {
-              const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+              const Icon = vehicleTypeIcon[vehicle.type] || Car;
               const isSelected = selectedVehicleId === vehicle.id;
               return (
                 <label

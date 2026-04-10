@@ -21,10 +21,11 @@ import {
 } from "@/components/swipeable-row";
 import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
+import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import {
   Car,
   Bike,
-  Wrench,
+  Truck,
   ArrowLeft,
   Plus,
   Gauge,
@@ -51,7 +52,7 @@ type Refuel = {
 type Vehicle = {
   id: string;
   name: string;
-  type: "car" | "motorcycle" | "other";
+  type: "car" | "motorcycle" | "truck";
   fuel_types: string[];
   is_active: boolean;
 };
@@ -59,13 +60,13 @@ type Vehicle = {
 const vehicleTypeIcon: Record<string, typeof Car> = {
   car: Car,
   motorcycle: Bike,
-  other: Wrench,
+  truck: Truck,
 };
 
 const vehicleTypeLabel: Record<string, string> = {
   car: "Carro",
   motorcycle: "Moto",
-  other: "Outro",
+  truck: "Caminhão",
 };
 
 function fuelLabel(fuel: string): string {
@@ -94,6 +95,7 @@ export default function VehicleDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
   const [deletingVehicle, setDeletingVehicle] = useState(false);
+  const [refuelLimit, setRefuelLimit] = useState(5);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
@@ -118,7 +120,7 @@ export default function VehicleDetailPage() {
         setLoading(false);
       }
 
-      const [vehicleRes, refuelsRes] = await Promise.all([
+      const [vehicleRes, refuelsRes, plan] = await Promise.all([
         supabase
           .from("vehicles")
           .select("*")
@@ -133,7 +135,10 @@ export default function VehicleDetailPage() {
           .eq("user_id", user.id)
           .order("date", { ascending: false })
           .order("created_at", { ascending: false }),
+        getUserPlan(supabase, user.id),
       ]);
+
+      setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
 
       if (!vehicleRes.data) {
         // Vehicle no longer active (or never existed) — drop stale cache
@@ -258,7 +263,7 @@ export default function VehicleDetailPage() {
     );
   }
 
-  const Icon = vehicleTypeIcon[vehicle.type] || Wrench;
+  const Icon = vehicleTypeIcon[vehicle.type] || Car;
 
   const withKmL = refuels.filter((r) => r.km_per_liter !== null);
   const avgKmL =
@@ -371,17 +376,25 @@ export default function VehicleDetailPage() {
         <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>Registros usados</span>
           <span className="tabular-nums font-medium">
-            {refuels.length} de 5
+            {isUnlimited(refuelLimit)
+              ? `${refuels.length} registros`
+              : `${refuels.length} de ${refuelLimit}`}
           </span>
         </div>
-        <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all ${
-              refuels.length >= 5 ? "bg-destructive" : "bg-secondary"
-            }`}
-            style={{ width: `${Math.min((refuels.length / 5) * 100, 100)}%` }}
-          />
-        </div>
+        {!isUnlimited(refuelLimit) && (
+          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                refuels.length >= refuelLimit
+                  ? "bg-destructive"
+                  : "bg-secondary"
+              }`}
+              style={{
+                width: `${Math.min((refuels.length / refuelLimit) * 100, 100)}%`,
+              }}
+            />
+          </div>
+        )}
         <Button
           variant="secondary"
           className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
