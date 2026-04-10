@@ -200,7 +200,7 @@ export default function NewVehiclePage() {
             </Label>
             <Input
               id="vehicle-name"
-              placeholder="Ex: Civic, Iron 883"
+              placeholder="Ex: Fiat Argo 1.0, HD Sportster Iron 883"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
