@@ -123,11 +123,13 @@
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
-  }
   html {
     @apply scroll-smooth font-sans;
+    overflow-x: clip;
+    touch-action: manipulation;
+  }
+  body {
+    @apply bg-background text-foreground;
     overflow-x: clip;
   }
 }

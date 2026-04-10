@@ -20,7 +20,7 @@ import {
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
 import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
-import { readCache, writeCache } from "@/lib/offline-cache";
+import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import {
   Car,
   Bike,
@@ -92,6 +92,8 @@ export default function VehicleDetailPage() {
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Refuel | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
+  const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
@@ -122,6 +124,7 @@ export default function VehicleDetailPage() {
           .select("*")
           .eq("id", vehicleId)
           .eq("user_id", user.id)
+          .eq("is_active", true)
           .single(),
         supabase
           .from("refuels")
@@ -133,7 +136,9 @@ export default function VehicleDetailPage() {
       ]);
 
       if (!vehicleRes.data) {
-        if (!cached) router.push("/dashboard");
+        // Vehicle no longer active (or never existed) — drop stale cache
+        clearCache("gasolinha:cache:");
+        router.replace("/dashboard");
         return;
       }
 
@@ -213,6 +218,38 @@ export default function VehicleDetailPage() {
     setOpenRowId(null);
   }, [deleteTarget, refuels, vehicle, vehicleId]);
 
+  const handleDeleteVehicle = useCallback(async () => {
+    if (!vehicle) return;
+    setDeletingVehicle(true);
+
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+
+    const { error } = await supabase
+      .from("vehicles")
+      .update({ is_active: false })
+      .eq("id", vehicleId)
+      .eq("user_id", user.id);
+
+    if (error) {
+      toast.error("Erro ao excluir veículo.");
+      setDeletingVehicle(false);
+      return;
+    }
+
+    // Invalidate all offline caches so dashboard and detail pages fetch fresh data
+    clearCache("gasolinha:cache:");
+
+    toast.success("Veículo excluído.");
+    router.replace("/dashboard");
+  }, [vehicle, vehicleId, router]);
+
   if (loading || !vehicle) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -256,18 +293,38 @@ export default function VehicleDetailPage() {
           Voltar
         </Button>
 
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-secondary/10 p-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="rounded-lg bg-secondary/10 p-2.5 shrink-0">
               <Icon className="size-6 text-secondary" />
             </div>
-            <div>
-              <h1 className="text-xl font-semibold">{vehicle.name}</h1>
-              <p className="text-sm text-muted-foreground">
+            <div className="min-w-0">
+              <h1 className="text-xl font-semibold truncate">{vehicle.name}</h1>
+              <p className="text-sm text-muted-foreground truncate">
                 {vehicleTypeLabel[vehicle.type]} ·{" "}
                 {vehicle.fuel_types.map(fuelLabel).join(", ")}
               </p>
             </div>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Editar veículo"
+              render={<Link href={`/vehicles/${vehicleId}/edit`} />}
+              className="text-muted-foreground hover:text-secondary"
+            >
+              <Pencil className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Excluir veículo"
+              onClick={() => setDeleteVehicleOpen(true)}
+              className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 className="size-4" />
+            </Button>
           </div>
         </div>
       </div>
@@ -460,7 +517,62 @@ export default function VehicleDetailPage() {
         )}
       </div>
 
-      {/* Delete confirmation dialog */}
+      {/* Delete vehicle confirmation dialog */}
+      <Dialog
+        open={deleteVehicleOpen}
+        onOpenChange={(open) => {
+          if (!open && !deletingVehicle) setDeleteVehicleOpen(false);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Excluir veículo?</DialogTitle>
+            <DialogDescription>
+              Isso vai excluir permanentemente o veículo{" "}
+              <strong className="text-foreground">{vehicle.name}</strong>{" "}
+              {refuels.length === 0 ? (
+                <>e remover todos os dados associados.</>
+              ) : refuels.length === 1 ? (
+                <>
+                  e o{" "}
+                  <strong className="text-foreground">1 abastecimento</strong>{" "}
+                  registrado.
+                </>
+              ) : (
+                <>
+                  e os{" "}
+                  <strong className="text-foreground">
+                    {refuels.length} abastecimentos
+                  </strong>{" "}
+                  registrados.
+                </>
+              )}
+            </DialogDescription>
+            <p className="text-sm font-medium text-destructive">
+              Essa ação não pode ser desfeita.
+            </p>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteVehicle}
+              disabled={deletingVehicle}
+              className="active:scale-[0.98] transition-all"
+            >
+              {deletingVehicle ? "Excluindo..." : "Excluir"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteVehicleOpen(false)}
+              disabled={deletingVehicle}
+            >
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete refuel confirmation dialog */}
       <Dialog
         open={deleteTarget !== null}
         onOpenChange={(open) => {
