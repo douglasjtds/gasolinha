@@ -319,7 +319,7 @@ export default function DashboardPage() {
           <DialogHeader>
             <DialogTitle>Qual veículo?</DialogTitle>
             <DialogDescription>
-              Escolha o veículo para registrar o abastecimento. (double click)
+              Escolha o veículo para registrar o abastecimento.
             </DialogDescription>
           </DialogHeader>
           <RadioGroup
