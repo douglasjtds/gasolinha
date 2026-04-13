@@ -143,7 +143,7 @@ export default function EditRefuelPage() {
     e.preventDefault();
     setError("");
 
-    const odoVal = parseFloat(odometer);
+    const odoVal = toNumber(odometer);
     const litersVal = toNumber(liters);
     const costVal = toNumber(totalCost);
 
@@ -255,7 +255,7 @@ export default function EditRefuelPage() {
   if (!vehicle || !originalRefuel) return null;
 
   // Preview calculated values
-  const odoVal = parseFloat(odometer);
+  const odoVal = toNumber(odometer);
   const litersVal = toNumber(liters);
   const costVal = toNumber(totalCost);
   const previewKmDriven =
@@ -300,23 +300,23 @@ export default function EditRefuelPage() {
             )}
             <Input
               id="odometer"
-              type="number"
-              inputMode="numeric"
+              type="text"
+              inputMode="decimal"
               placeholder="Ex: 45000"
               value={odometer}
-              onChange={(e) => setOdometer(e.target.value)}
+              onChange={(e) => setOdometer(sanitizeDecimal(e.target.value))}
               className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
-                previousRefuel && odometer && parseFloat(odometer) <= previousRefuel.odometer
+                previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer
                   ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
                   : ""
               }`}
             />
-            {previousRefuel && odometer && parseFloat(odometer) <= previousRefuel.odometer && (
+            {previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer && (
               <p className="text-[11px] text-destructive mt-1.5">
                 O odômetro deve ser maior que o registro anterior ({Number(previousRefuel.odometer).toLocaleString("pt-BR")} km).
               </p>
             )}
-            {nextRefuel && odometer && parseFloat(odometer) >= nextRefuel.odometer && (
+            {nextRefuel && odometer && toNumber(odometer) >= nextRefuel.odometer && (
               <p className="text-[11px] text-destructive mt-1.5">
                 O odômetro deve ser menor que o próximo registro ({Number(nextRefuel.odometer).toLocaleString("pt-BR")} km).
               </p>

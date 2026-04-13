@@ -184,14 +184,14 @@ export default function NewRefuelPage() {
     const usePartial = previousRefuel !== null && odometerMode === "partial";
     let odoVal: number;
     if (usePartial) {
-      const partialVal = parseFloat(partialOdometer);
+      const partialVal = toNumber(partialOdometer);
       if (!partialVal || partialVal <= 0) {
         setError("Informe os km rodados desde o último abastecimento.");
         return;
       }
       odoVal = previousRefuel!.odometer + partialVal;
     } else {
-      odoVal = parseFloat(odometer);
+      odoVal = toNumber(odometer);
       if (!odoVal || odoVal <= 0) {
         setError("Informe o odômetro atual.");
         return;
@@ -314,10 +314,10 @@ export default function NewRefuelPage() {
   // Preview calculated values
   const usePartialPreview =
     previousRefuel !== null && odometerMode === "partial";
-  const partialVal = parseFloat(partialOdometer);
+  const partialVal = toNumber(partialOdometer);
   const odoVal = usePartialPreview
     ? previousRefuel!.odometer + (partialVal > 0 ? partialVal : 0)
-    : parseFloat(odometer);
+    : toNumber(odometer);
   const litersVal = toNumber(liters);
   const costVal = toNumber(totalCost);
   const previewKmDriven =
@@ -397,13 +397,13 @@ export default function NewRefuelPage() {
             {previousRefuel && odometerMode === "partial" ? (
               <Input
                 id="odometer"
-                type="number"
-                inputMode="numeric"
-                placeholder="Ex: 450"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex: 171,5"
                 value={partialOdometer}
-                onChange={(e) => setPartialOdometer(e.target.value)}
+                onChange={(e) => setPartialOdometer(sanitizeDecimal(e.target.value))}
                 className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
-                  partialOdometer && parseFloat(partialOdometer) <= 0
+                  partialOdometer && toNumber(partialOdometer) <= 0
                     ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
                     : ""
                 }`}
@@ -411,29 +411,29 @@ export default function NewRefuelPage() {
             ) : (
               <Input
                 id="odometer"
-                type="number"
-                inputMode="numeric"
+                type="text"
+                inputMode="decimal"
                 placeholder="Ex: 45000"
                 value={odometer}
-                onChange={(e) => setOdometer(e.target.value)}
+                onChange={(e) => setOdometer(sanitizeDecimal(e.target.value))}
                 className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
-                  previousRefuel && odometer && parseFloat(odometer) <= previousRefuel.odometer
+                  previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer
                     ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
                     : ""
                 }`}
               />
             )}
             {previousRefuel && odometerMode === "partial" ? (
-              partialOdometer && parseFloat(partialOdometer) > 0 ? (
+              partialOdometer && toNumber(partialOdometer) > 0 ? (
                 <p className="text-[11px] text-muted-foreground mt-1.5 tabular-nums">
-                  Total: {(previousRefuel.odometer + parseFloat(partialOdometer)).toLocaleString("pt-BR")} km
+                  Total: {(previousRefuel.odometer + toNumber(partialOdometer)).toLocaleString("pt-BR")} km
                 </p>
               ) : (
                 <p className="text-[11px] text-muted-foreground mt-1.5">
                   Quantos km você rodou desde o último abastecimento?
                 </p>
               )
-            ) : previousRefuel && odometer && parseFloat(odometer) <= previousRefuel.odometer ? (
+            ) : previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer ? (
               <p className="text-[11px] text-destructive mt-1.5">
                 O odômetro total deve ser maior que o último registro ({Number(previousRefuel.odometer).toLocaleString("pt-BR")} km).
               </p>

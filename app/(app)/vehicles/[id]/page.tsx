@@ -34,6 +34,7 @@ import {
   MapPin,
   Pencil,
   Trash2,
+  ChevronRight,
 } from "lucide-react";
 
 type Refuel = {
@@ -97,6 +98,7 @@ export default function VehicleDetailPage() {
   const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
+  const [detailTarget, setDetailTarget] = useState<Refuel | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
   useEffect(() => {
@@ -285,7 +287,7 @@ export default function VehicleDetailPage() {
       : null;
 
   return (
-    <div className="max-w-[600px] mx-auto">
+    <div className="max-w-150 mx-auto">
       {/* Header */}
       <div className="mb-6">
         <Button
@@ -434,6 +436,12 @@ export default function VehicleDetailPage() {
           </Card>
         ) : (
           <div className="space-y-2">
+            <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
+              Toque para ver detalhes · arraste ← para editar
+            </p>
+            <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
+              Clique em um item para ver os detalhes
+            </p>
             {refuels.map((refuel) => (
               <SwipeableRow
                 key={refuel.id}
@@ -445,6 +453,7 @@ export default function VehicleDetailPage() {
                 onClose={() =>
                   setOpenRowId((prev) => (prev === refuel.id ? null : prev))
                 }
+                onSwipeRight={() => setDetailTarget(refuel)}
                 actions={
                   <>
                     <Link
@@ -464,7 +473,11 @@ export default function VehicleDetailPage() {
                   </>
                 }
               >
-                <Card size="sm" className="group/row">
+                <Card
+                  size="sm"
+                  className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
+                  onClick={() => { if (openRowId) return; setDetailTarget(refuel); }}
+                >
                   <CardContent>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
@@ -495,12 +508,13 @@ export default function VehicleDetailPage() {
                         <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
                           <Link
                             href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
+                            onClick={(e) => e.stopPropagation()}
                             className="rounded-lg p-1.5 text-muted-foreground hover:text-secondary hover:bg-secondary/10 transition-colors"
                           >
                             <Pencil className="size-3.5" />
                           </Link>
                           <button
-                            onClick={() => setDeleteTarget(refuel)}
+                            onClick={(e) => { e.stopPropagation(); setDeleteTarget(refuel); }}
                             className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                           >
                             <Trash2 className="size-3.5" />
@@ -520,6 +534,7 @@ export default function VehicleDetailPage() {
                             <p className="text-xs text-muted-foreground">Base</p>
                           )}
                         </div>
+                        <ChevronRight className="size-4 text-muted-foreground/40 -mr-1" />
                       </div>
                     </div>
                   </CardContent>
@@ -616,6 +631,113 @@ export default function VehicleDetailPage() {
               disabled={deleting}
             >
               Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Refuel detail dialog */}
+      <Dialog
+        open={detailTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Detalhes do abastecimento</DialogTitle>
+            <DialogDescription>
+              {detailTarget ? formatDate(detailTarget.date) : ""}{" "}
+              {detailTarget ? `· ${fuelLabel(detailTarget.fuel_type)}` : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {detailTarget && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <p className="text-xs text-muted-foreground">Odômetro</p>
+                <p className="font-medium tabular-nums">
+                  {Number(detailTarget.odometer).toLocaleString("pt-BR")} km
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Litros</p>
+                <p className="font-medium tabular-nums">
+                  {Number(detailTarget.liters).toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Valor total</p>
+                <p className="font-medium tabular-nums">
+                  R$ {Number(detailTarget.total_cost).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Preço por litro</p>
+                <p className="font-medium tabular-nums">
+                  {detailTarget.price_per_liter !== null
+                    ? `R$ ${Number(detailTarget.price_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                    : "—"}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Km rodados</p>
+                <p className="font-medium tabular-nums">
+                  {detailTarget.km_driven !== null
+                    ? `${Number(detailTarget.km_driven).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} km`
+                    : "—"}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Consumo</p>
+                <p className="font-medium tabular-nums">
+                  {detailTarget.km_per_liter !== null
+                    ? `${Number(detailTarget.km_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/L`
+                    : "Base"}
+                </p>
+              </div>
+
+              {detailTarget.notes && (
+                <div className="col-span-2">
+                  <p className="text-xs text-muted-foreground">Observações</p>
+                  <p className="font-medium">{detailTarget.notes}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="flex-row gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                if (detailTarget) {
+                  router.push(`/vehicles/${vehicleId}/refuel/${detailTarget.id}/edit`);
+                }
+              }}
+            >
+              <Pencil className="size-3.5 mr-1.5" />
+              Editar
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                if (detailTarget) {
+                  setDeleteTarget(detailTarget);
+                  setDetailTarget(null);
+                }
+              }}
+            >
+              <Trash2 className="size-3.5 mr-1.5" />
+              Excluir
             </Button>
           </DialogFooter>
         </DialogContent>

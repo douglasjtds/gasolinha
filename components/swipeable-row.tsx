@@ -20,12 +20,17 @@ type SwipeableRowProps = {
   actionsWidth?: number;
   onOpen?: () => void;
   onClose?: () => void;
+  onSwipeRight?: () => void;
   disabled?: boolean;
 };
 
+const RIGHT_SWIPE_MAX = 80;
+const RIGHT_SWIPE_RESISTANCE = 0.5;
+const RIGHT_SWIPE_THRESHOLD = 30;
+
 const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
   function SwipeableRow(
-    { children, actions, actionsWidth = 144, onOpen, onClose, disabled },
+    { children, actions, actionsWidth = 144, onOpen, onClose, onSwipeRight, disabled },
     ref
   ) {
     const [translateX, setTranslateX] = useState(0);
@@ -36,6 +41,7 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
     const startYRef = useRef(0);
     const currentXRef = useRef(0);
     const directionLockedRef = useRef<"horizontal" | "vertical" | null>(null);
+    const justSwipedRightRef = useRef(false);
 
     const snapTo = useCallback(
       (target: number) => {
@@ -87,12 +93,19 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
         // Calculate new position relative to current state (open or closed)
         const base = isOpen ? -actionsWidth : 0;
         const raw = base + deltaX;
-        const clamped = Math.max(-actionsWidth, Math.min(0, raw));
+
+        let clamped: number;
+        if (raw > 0 && onSwipeRight && !isOpen) {
+          // Allow rubber-band right swipe with resistance
+          clamped = Math.min(RIGHT_SWIPE_MAX, raw * RIGHT_SWIPE_RESISTANCE);
+        } else {
+          clamped = Math.max(-actionsWidth, Math.min(0, raw));
+        }
 
         currentXRef.current = clamped;
         setTranslateX(clamped);
       },
-      [disabled, isOpen, actionsWidth]
+      [disabled, isOpen, actionsWidth, onSwipeRight]
     );
 
     const handleTouchEnd = useCallback(() => {
@@ -101,11 +114,24 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
         return;
       }
 
+      // Right-swipe trigger
+      if (onSwipeRight && !isOpen && currentXRef.current >= RIGHT_SWIPE_THRESHOLD) {
+        justSwipedRightRef.current = true;
+        snapTo(0);
+        onSwipeRight();
+        // Clear the flag after the synthetic click would have fired
+        setTimeout(() => {
+          justSwipedRightRef.current = false;
+        }, 300);
+        return;
+      }
+
       const threshold = -actionsWidth / 2;
       snapTo(currentXRef.current <= threshold ? -actionsWidth : 0);
-    }, [disabled, actionsWidth, snapTo]);
+    }, [disabled, actionsWidth, snapTo, onSwipeRight, isOpen]);
 
     const handleContentClick = useCallback(() => {
+      if (justSwipedRightRef.current) return;
       if (isOpen) snapTo(0);
     }, [isOpen, snapTo]);
 
