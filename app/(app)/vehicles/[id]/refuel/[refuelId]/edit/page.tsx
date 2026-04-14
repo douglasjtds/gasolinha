@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -42,6 +42,10 @@ const fuelLabels: Record<string, string> = {
   diesel: "Diesel",
 };
 
+type OdometerMode = "total" | "partial";
+const ODOMETER_MODE_KEY = "gasolinha:odometer-input-mode";
+const SWIPE_THRESHOLD_PX = 50;
+
 export default function EditRefuelPage() {
   const params = useParams();
   const router = useRouter();
@@ -55,6 +59,8 @@ export default function EditRefuelPage() {
   const [pageLoading, setPageLoading] = useState(true);
 
   const [odometer, setOdometer] = useState("");
+  const [partialOdometer, setPartialOdometer] = useState("");
+  const [odometerMode, setOdometerMode] = useState<OdometerMode>("total");
   const [liters, setLiters] = useState("");
   const [totalCost, setTotalCost] = useState("");
   const [fuelType, setFuelType] = useState("");
@@ -63,9 +69,40 @@ export default function EditRefuelPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const today = new Date().toLocaleDateString("en-CA");
   const sanitizeDecimal = (value: string) => value.replace(/[^0-9.,]/g, "");
   const toNumber = (value: string) => parseFloat(value.replace(",", "."));
+
+  const handleModeChange = (mode: OdometerMode) => {
+    setOdometerMode(mode);
+    setError("");
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(ODOMETER_MODE_KEY, mode);
+    }
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (!previousRefuel) return;
+    const touch = e.touches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (!previousRefuel || !touchStartRef.current) return;
+    const touch = e.changedTouches[0];
+    const deltaX = touch.clientX - touchStartRef.current.x;
+    const deltaY = touch.clientY - touchStartRef.current.y;
+    touchStartRef.current = null;
+    if (Math.abs(deltaY) > Math.abs(deltaX)) return;
+    if (Math.abs(deltaX) < SWIPE_THRESHOLD_PX) return;
+    if (deltaX < 0 && odometerMode !== "partial") {
+      handleModeChange("partial");
+    } else if (deltaX > 0 && odometerMode !== "total") {
+      handleModeChange("total");
+    }
+  };
 
   useEffect(() => {
     async function fetchData() {
@@ -123,7 +160,8 @@ export default function EditRefuelPage() {
 
       setVehicle(vehicleRes.data);
       setOriginalRefuel(refuel);
-      setPreviousRefuel(prevRes.data?.[0] ?? null);
+      const prev = prevRes.data?.[0] ?? null;
+      setPreviousRefuel(prev);
       setNextRefuel(nextRes.data?.[0] ?? null);
 
       // Pre-fill form
@@ -134,6 +172,17 @@ export default function EditRefuelPage() {
       setDate(refuel.date);
       setNotes(refuel.notes ?? "");
 
+      if (prev) {
+        // Store the partial delta so user can toggle to partial and see original input
+        setPartialOdometer(String(refuel.odometer - prev.odometer));
+        if (typeof window !== "undefined") {
+          const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
+          if (savedMode === "partial" || savedMode === "total") {
+            setOdometerMode(savedMode);
+          }
+        }
+      }
+
       setPageLoading(false);
     }
     fetchData();
@@ -143,14 +192,25 @@ export default function EditRefuelPage() {
     e.preventDefault();
     setError("");
 
-    const odoVal = toNumber(odometer);
+    const usePartial = previousRefuel !== null && odometerMode === "partial";
+    let odoVal: number;
+    if (usePartial) {
+      const partialVal = toNumber(partialOdometer);
+      if (!partialVal || partialVal <= 0) {
+        setError("Informe os km rodados desde o abastecimento anterior.");
+        return;
+      }
+      odoVal = previousRefuel!.odometer + partialVal;
+    } else {
+      odoVal = toNumber(odometer);
+      if (!odoVal || odoVal <= 0) {
+        setError("Informe o odômetro atual.");
+        return;
+      }
+    }
     const litersVal = toNumber(liters);
     const costVal = toNumber(totalCost);
 
-    if (!odoVal || odoVal <= 0) {
-      setError("Informe o odômetro atual.");
-      return;
-    }
     if (previousRefuel && odoVal <= previousRefuel.odometer) {
       setError(
         `Odômetro deve ser maior que o registro anterior (${Number(previousRefuel.odometer).toLocaleString("pt-BR")} km).`
@@ -255,7 +315,12 @@ export default function EditRefuelPage() {
   if (!vehicle || !originalRefuel) return null;
 
   // Preview calculated values
-  const odoVal = toNumber(odometer);
+  const usePartialPreview =
+    previousRefuel !== null && odometerMode === "partial";
+  const partialVal = toNumber(partialOdometer);
+  const odoVal = usePartialPreview
+    ? previousRefuel!.odometer + (partialVal > 0 ? partialVal : 0)
+    : toNumber(odometer);
   const litersVal = toNumber(liters);
   const costVal = toNumber(totalCost);
   const previewKmDriven =
@@ -286,41 +351,107 @@ export default function EditRefuelPage() {
       <div className="bg-card rounded-3xl border border-border p-5 shadow-sm">
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Odometer */}
-          <div>
-            <Label
-              htmlFor="odometer"
-              className="text-xs font-medium text-muted-foreground mb-1.5"
-            >
-              Odômetro (km)
-            </Label>
+          <div
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
+            className="touch-pan-y"
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <Label
+                htmlFor="odometer"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {previousRefuel && odometerMode === "partial"
+                  ? "Odômetro parcial (km)"
+                  : "Odômetro total (km)"}
+              </Label>
+              {previousRefuel && (
+                <div
+                  role="group"
+                  aria-label="Modo de entrada do odômetro"
+                  className="inline-flex items-center rounded-lg bg-zinc-100 p-0.5"
+                >
+                  {(["total", "partial"] as const).map((mode) => {
+                    const isSelected = odometerMode === mode;
+                    return (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => handleModeChange(mode)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                          isSelected
+                            ? "bg-white text-secondary shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {mode === "total" ? "Total" : "Parcial"}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
             {previousRefuel && (
               <p className="text-xs text-muted-foreground mb-1.5 tabular-nums">
                 Anterior: {Number(previousRefuel.odometer).toLocaleString("pt-BR")} km
               </p>
             )}
-            <Input
-              id="odometer"
-              type="text"
-              inputMode="decimal"
-              placeholder="Ex: 45000"
-              value={odometer}
-              onChange={(e) => setOdometer(sanitizeDecimal(e.target.value))}
-              className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
-                previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer
-                  ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
-                  : ""
-              }`}
-            />
-            {previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer && (
+            {previousRefuel && odometerMode === "partial" ? (
+              <Input
+                id="odometer"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex: 171,5"
+                value={partialOdometer}
+                onChange={(e) => setPartialOdometer(sanitizeDecimal(e.target.value))}
+                className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
+                  partialOdometer && toNumber(partialOdometer) <= 0
+                    ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
+                    : ""
+                }`}
+              />
+            ) : (
+              <Input
+                id="odometer"
+                type="text"
+                inputMode="decimal"
+                placeholder="Ex: 45000"
+                value={odometer}
+                onChange={(e) => setOdometer(sanitizeDecimal(e.target.value))}
+                className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
+                  (previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer) ||
+                  (nextRefuel && odometer && toNumber(odometer) >= nextRefuel.odometer)
+                    ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
+                    : ""
+                }`}
+              />
+            )}
+            {previousRefuel && odometerMode === "partial" ? (
+              partialOdometer && toNumber(partialOdometer) > 0 ? (
+                nextRefuel && previousRefuel.odometer + toNumber(partialOdometer) >= nextRefuel.odometer ? (
+                  <p className="text-[11px] text-destructive mt-1.5">
+                    O total ({(previousRefuel.odometer + toNumber(partialOdometer)).toLocaleString("pt-BR")} km) deve ser menor que o próximo registro ({Number(nextRefuel.odometer).toLocaleString("pt-BR")} km).
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground mt-1.5 tabular-nums">
+                    Total: {(previousRefuel.odometer + toNumber(partialOdometer)).toLocaleString("pt-BR")} km
+                  </p>
+                )
+              ) : (
+                <p className="text-[11px] text-muted-foreground mt-1.5">
+                  Quantos km você rodou desde o abastecimento anterior?
+                </p>
+              )
+            ) : previousRefuel && odometer && toNumber(odometer) <= previousRefuel.odometer ? (
               <p className="text-[11px] text-destructive mt-1.5">
                 O odômetro deve ser maior que o registro anterior ({Number(previousRefuel.odometer).toLocaleString("pt-BR")} km).
               </p>
-            )}
-            {nextRefuel && odometer && toNumber(odometer) >= nextRefuel.odometer && (
+            ) : nextRefuel && odometer && toNumber(odometer) >= nextRefuel.odometer ? (
               <p className="text-[11px] text-destructive mt-1.5">
                 O odômetro deve ser menor que o próximo registro ({Number(nextRefuel.odometer).toLocaleString("pt-BR")} km).
               </p>
-            )}
+            ) : null}
           </div>
 
           {/* Total cost */}

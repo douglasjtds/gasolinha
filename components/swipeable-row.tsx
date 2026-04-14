@@ -139,7 +139,7 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
       <div className="relative overflow-hidden rounded-xl">
         {/* Actions behind */}
         <div
-          className="absolute inset-y-0 right-0 flex"
+          className="absolute inset-y-0 right-0 flex sm:hidden"
           style={{ width: actionsWidth }}
         >
           {actions}
