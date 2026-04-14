@@ -22,6 +22,7 @@ import {
 import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
+import { getBrasiliaMonthStart, formatDateBR } from "@/lib/date";
 import {
   Car,
   Bike,
@@ -77,11 +78,6 @@ function fuelLabel(fuel: string): string {
     diesel: "Diesel",
   };
   return labels[fuel] || fuel;
-}
-
-function formatDate(dateStr: string): string {
-  const [y, m, d] = dateStr.split("-");
-  return `${d}/${m}/${y}`;
 }
 
 export default function VehicleDetailPage() {
@@ -273,10 +269,7 @@ export default function VehicleDetailPage() {
       ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
       : null;
 
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .split("T")[0];
+  const monthStart = getBrasiliaMonthStart();
   const monthSpending = refuels
     .filter((r) => r.date >= monthStart)
     .reduce((sum, r) => sum + Number(r.total_cost), 0);
@@ -495,7 +488,7 @@ export default function VehicleDetailPage() {
                             </p>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            {formatDate(refuel.date)} ·{" "}
+                            {formatDateBR(refuel.date)} ·{" "}
                             {fuelLabel(refuel.fuel_type)}
                             {refuel.km_driven !== null && (
                               <> · {Number(refuel.km_driven).toFixed(0)} km</>
@@ -612,7 +605,7 @@ export default function VehicleDetailPage() {
             <DialogTitle>Excluir abastecimento?</DialogTitle>
             <DialogDescription>
               Tem certeza que deseja excluir o abastecimento de{" "}
-              {deleteTarget ? formatDate(deleteTarget.date) : ""}? Esta ação não
+              {deleteTarget ? formatDateBR(deleteTarget.date) : ""}? Esta ação não
               pode ser desfeita.
             </DialogDescription>
           </DialogHeader>
@@ -647,7 +640,7 @@ export default function VehicleDetailPage() {
           <DialogHeader>
             <DialogTitle>Detalhes do abastecimento</DialogTitle>
             <DialogDescription>
-              {detailTarget ? formatDate(detailTarget.date) : ""}{" "}
+              {detailTarget ? formatDateBR(detailTarget.date) : ""}{" "}
               {detailTarget ? `· ${fuelLabel(detailTarget.fuel_type)}` : ""}
             </DialogDescription>
           </DialogHeader>

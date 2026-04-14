@@ -18,6 +18,7 @@ import {
   nextPlan,
   type Plan,
 } from "@/lib/plans";
+import { getBrasiliaToday } from "@/lib/date";
 
 type Vehicle = {
   id: string;
@@ -58,7 +59,7 @@ export default function NewRefuelPage() {
   const [liters, setLiters] = useState("");
   const [totalCost, setTotalCost] = useState("");
   const [fuelType, setFuelType] = useState("");
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = getBrasiliaToday();
   const [date, setDate] = useState(today);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");

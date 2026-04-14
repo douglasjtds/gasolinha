@@ -19,6 +19,7 @@ import { InstallPromptBanner } from "@/components/install-prompt-banner";
 import { PlanStatusCard } from "@/components/plan-status-card";
 import { readCache, writeCache } from "@/lib/offline-cache";
 import { PLANS, isPlan, type Plan } from "@/lib/plans";
+import { getBrasiliaMonthStart } from "@/lib/date";
 import {
   Car,
   Bike,
@@ -87,10 +88,7 @@ function getVehicleStats(refuels: Refuel[]) {
       ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
       : null;
 
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .split("T")[0];
+  const monthStart = getBrasiliaMonthStart();
   const monthSpending = refuels
     .filter((r) => r.date >= monthStart)
     .reduce((sum, r) => sum + Number(r.total_cost), 0);

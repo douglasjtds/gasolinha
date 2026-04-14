@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
+import { getBrasiliaToday } from "@/lib/date";
 
 type Vehicle = {
   id: string;
@@ -71,7 +72,7 @@ export default function EditRefuelPage() {
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  const today = new Date().toLocaleDateString("en-CA");
+  const today = getBrasiliaToday();
   const sanitizeDecimal = (value: string) => value.replace(/[^0-9.,]/g, "");
   const toNumber = (value: string) => parseFloat(value.replace(",", "."));
 
