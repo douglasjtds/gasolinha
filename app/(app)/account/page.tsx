@@ -11,7 +11,8 @@ import { Crown, User } from "lucide-react";
 
 type VehicleUsage = {
   id: string;
-  name: string;
+  model: string;
+  nickname: string | null;
   refuelCount: number;
 };
 
@@ -46,7 +47,7 @@ export default function AccountPage() {
           .single(),
         supabase
           .from("vehicles")
-          .select("id, name, refuels(count)")
+          .select("id, model, nickname, refuels(count)")
           .eq("user_id", user.id)
           .eq("is_active", true)
           .order("created_at", { ascending: true }),
@@ -57,9 +58,15 @@ export default function AccountPage() {
         : "free";
 
       const vehicles: VehicleUsage[] = (vehiclesRes.data ?? []).map(
-        (v: { id: string; name: string; refuels: { count: number }[] }) => ({
+        (v: {
+          id: string;
+          model: string;
+          nickname: string | null;
+          refuels: { count: number }[];
+        }) => ({
           id: v.id,
-          name: v.name,
+          model: v.model,
+          nickname: v.nickname,
           refuelCount: v.refuels?.[0]?.count ?? 0,
         })
       );
@@ -140,7 +147,15 @@ export default function AccountPage() {
                     key={v.id}
                     className="flex items-center justify-between text-sm"
                   >
-                    <span className="text-foreground truncate">{v.name}</span>
+                    <span className="text-foreground truncate">
+                      {v.model}
+                      {v.nickname && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {v.nickname}
+                        </span>
+                      )}
+                    </span>
                     <span className="font-medium tabular-nums text-muted-foreground">
                       {isUnlimited(refuelLimit)
                         ? `${v.refuelCount} registro${v.refuelCount === 1 ? "" : "s"}`

@@ -53,7 +53,11 @@ type Refuel = {
 
 type Vehicle = {
   id: string;
-  name: string;
+  model: string;
+  brand: string | null;
+  year: number | null;
+  nickname: string | null;
+  color: string | null;
   type: "car" | "motorcycle" | "truck";
   fuel_types: string[];
   is_active: boolean;
@@ -299,7 +303,12 @@ export default function VehicleDetailPage() {
               <Icon className="size-6 text-secondary" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-xl font-semibold truncate">{vehicle.name}</h1>
+              <h1 className="text-xl font-semibold truncate">{vehicle.model}</h1>
+              {vehicle.nickname && (
+                <p className="text-xs text-muted-foreground truncate">
+                  {vehicle.nickname}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground truncate">
                 {vehicleTypeLabel[vehicle.type]} ·{" "}
                 {vehicle.fuel_types.map(fuelLabel).join(", ")}
@@ -550,7 +559,7 @@ export default function VehicleDetailPage() {
             <DialogTitle>Excluir veículo?</DialogTitle>
             <DialogDescription>
               Isso vai excluir permanentemente o veículo{" "}
-              <strong className="text-foreground">{vehicle.name}</strong>{" "}
+              <strong className="text-foreground">{vehicle.model}</strong>{" "}
               {refuels.length === 0 ? (
                 <>e remover todos os dados associados.</>
               ) : refuels.length === 1 ? (

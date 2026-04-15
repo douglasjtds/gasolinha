@@ -43,7 +43,11 @@ type Refuel = {
 
 type Vehicle = {
   id: string;
-  name: string;
+  model: string;
+  brand: string | null;
+  year: number | null;
+  nickname: string | null;
+  color: string | null;
   type: "car" | "motorcycle" | "truck";
   fuel_types: string[];
   is_active: boolean;
@@ -247,8 +251,13 @@ export default function DashboardPage() {
                       <div className="rounded-lg bg-secondary/10 p-2">
                         <Icon className="size-5 text-secondary" />
                       </div>
-                      <div>
-                        <h3 className="font-medium">{vehicle.name}</h3>
+                      <div className="min-w-0">
+                        <h3 className="font-medium truncate">{vehicle.model}</h3>
+                        {vehicle.nickname && (
+                          <p className="text-xs text-muted-foreground truncate">
+                            {vehicle.nickname}
+                          </p>
+                        )}
                         <p className="text-xs text-muted-foreground">
                           {vehicleTypeLabel[vehicle.type]} ·{" "}
                           {vehicle.fuel_types.map(fuelLabel).join(", ")}
@@ -343,7 +352,12 @@ export default function DashboardPage() {
                     <Icon className="size-5 text-secondary" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium truncate">{vehicle.name}</p>
+                    <p className="font-medium truncate">{vehicle.model}</p>
+                    {vehicle.nickname && (
+                      <p className="text-xs text-muted-foreground truncate">
+                        {vehicle.nickname}
+                      </p>
+                    )}
                     <p className="text-xs text-muted-foreground truncate">
                       {vehicleTypeLabel[vehicle.type]} ·{" "}
                       {vehicle.fuel_types.map(fuelLabel).join(", ")}

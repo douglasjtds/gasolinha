@@ -40,7 +40,11 @@ CREATE TRIGGER on_auth_user_created
 CREATE TABLE vehicles (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
+  model TEXT NOT NULL,
+  brand TEXT,
+  year INTEGER,
+  nickname TEXT,
+  color TEXT,
   type TEXT NOT NULL CHECK (type IN ('car', 'motorcycle', 'truck')),
   fuel_types TEXT[] NOT NULL,
   is_active BOOLEAN NOT NULL DEFAULT true,

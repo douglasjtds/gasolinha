@@ -15,7 +15,8 @@ import { getBrasiliaToday } from "@/lib/date";
 
 type Vehicle = {
   id: string;
-  name: string;
+  model: string;
+  nickname: string | null;
   type: string;
   fuel_types: string[];
 };
@@ -120,7 +121,7 @@ export default function EditRefuelPage() {
       const [vehicleRes, refuelRes] = await Promise.all([
         supabase
           .from("vehicles")
-          .select("id, name, type, fuel_types")
+          .select("id, model, nickname, type, fuel_types")
           .eq("id", vehicleId)
           .eq("user_id", user.id)
           .single(),
@@ -346,7 +347,10 @@ export default function EditRefuelPage() {
           Voltar
         </Button>
         <h1 className="text-xl font-semibold">Editar abastecimento</h1>
-        <p className="text-sm text-muted-foreground">{vehicle.name}</p>
+        <p className="text-sm text-muted-foreground">{vehicle.model}</p>
+        {vehicle.nickname && (
+          <p className="text-xs text-muted-foreground">{vehicle.nickname}</p>
+        )}
       </div>
 
       <div className="bg-card rounded-3xl border border-border p-5 shadow-sm">

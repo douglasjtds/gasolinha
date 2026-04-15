@@ -9,9 +9,20 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { clearCache } from "@/lib/offline-cache";
 import { toast } from "sonner";
 import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
+import { isFuelDisallowed } from "@/lib/fuel-rules";
+import { buildYearOptions } from "@/lib/vehicle-years";
+
+const YEAR_OPTIONS = buildYearOptions();
 
 const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
@@ -30,7 +41,11 @@ export default function EditVehiclePage() {
   const router = useRouter();
   const vehicleId = params.id as string;
 
-  const [name, setName] = useState("");
+  const [model, setModel] = useState("");
+  const [brand, setBrand] = useState("");
+  const [year, setYear] = useState<number | null>(null);
+  const [nickname, setNickname] = useState("");
+  const [color, setColor] = useState("");
   const [type, setType] = useState("");
   const [fuelTypes, setFuelTypes] = useState<string[]>([]);
   const [usedFuelTypes, setUsedFuelTypes] = useState<Set<string>>(new Set());
@@ -69,7 +84,11 @@ export default function EditVehiclePage() {
         return;
       }
 
-      setName(vehicleRes.data.name);
+      setModel(vehicleRes.data.model);
+      setBrand(vehicleRes.data.brand ?? "");
+      setYear(vehicleRes.data.year ?? null);
+      setNickname(vehicleRes.data.nickname ?? "");
+      setColor(vehicleRes.data.color ?? "");
       setType(vehicleRes.data.type);
       setFuelTypes(vehicleRes.data.fuel_types);
       setUsedFuelTypes(
@@ -80,9 +99,20 @@ export default function EditVehiclePage() {
     fetchData();
   }, [vehicleId, router]);
 
+  const handleTypeChange = (newType: string) => {
+    setType(newType);
+    setFuelTypes((prev) =>
+      prev.filter(
+        (fuel) => !isFuelDisallowed(newType, fuel) || usedFuelTypes.has(fuel)
+      )
+    );
+  };
+
   const toggleFuel = (fuel: string) => {
     // Prevent removing a fuel that is already used by existing refuels
     if (fuelTypes.includes(fuel) && usedFuelTypes.has(fuel)) return;
+    // Prevent adding a fuel that is disallowed for the current type
+    if (!fuelTypes.includes(fuel) && isFuelDisallowed(type, fuel)) return;
     setFuelTypes((prev) =>
       prev.includes(fuel) ? prev.filter((f) => f !== fuel) : [...prev, fuel]
     );
@@ -92,8 +122,8 @@ export default function EditVehiclePage() {
     e.preventDefault();
     setError("");
 
-    if (!name.trim()) {
-      setError("Informe o nome do veículo.");
+    if (!model.trim()) {
+      setError("Informe o modelo do veículo.");
       return;
     }
     if (!type) {
@@ -119,7 +149,11 @@ export default function EditVehiclePage() {
     const { error: updateError } = await supabase
       .from("vehicles")
       .update({
-        name: name.trim(),
+        model: model.trim(),
+        brand: brand.trim() || null,
+        year,
+        nickname: nickname.trim() || null,
+        color: color.trim() || null,
         type,
         fuel_types: fuelTypes,
       })
@@ -164,19 +198,104 @@ export default function EditVehiclePage() {
 
       <div className="bg-card rounded-3xl border border-border p-5 shadow-sm">
         <form onSubmit={handleSubmit} className="space-y-5">
-          {/* Vehicle name */}
+          {/* Brand */}
           <div>
             <Label
-              htmlFor="vehicle-name"
+              htmlFor="vehicle-brand"
               className="text-xs font-medium text-muted-foreground mb-1.5"
             >
-              Nome ou apelido
+              Marca{" "}
+              <span className="text-muted-foreground/60">(opcional)</span>
             </Label>
             <Input
-              id="vehicle-name"
-              placeholder="Ex: Fiat Argo 1.0, HD Sportster Iron 883"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
+              id="vehicle-brand"
+              placeholder="Ex: Fiat, Harley-Davidson"
+              value={brand}
+              onChange={(e) => setBrand(e.target.value)}
+              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
+            />
+          </div>
+
+          {/* Model */}
+          <div>
+            <Label
+              htmlFor="vehicle-model"
+              className="text-xs font-medium text-muted-foreground mb-1.5"
+            >
+              Modelo
+            </Label>
+            <Input
+              id="vehicle-model"
+              placeholder="Ex: Argo 1.0, Sportster Iron 883"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
+            />
+          </div>
+
+          {/* Year */}
+          <div>
+            <Label
+              htmlFor="vehicle-year"
+              className="text-xs font-medium text-muted-foreground mb-1.5"
+            >
+              Ano{" "}
+              <span className="text-muted-foreground/60">(opcional)</span>
+            </Label>
+            <Select
+              value={year !== null ? String(year) : ""}
+              onValueChange={(val: string | null) =>
+                setYear(val ? parseInt(val, 10) : null)
+              }
+            >
+              <SelectTrigger
+                id="vehicle-year"
+                className="w-full bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary"
+              >
+                <SelectValue placeholder="Selecione o ano" />
+              </SelectTrigger>
+              <SelectContent>
+                {YEAR_OPTIONS.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Nickname */}
+          <div>
+            <Label
+              htmlFor="vehicle-nickname"
+              className="text-xs font-medium text-muted-foreground mb-1.5"
+            >
+              Apelido{" "}
+              <span className="text-muted-foreground/60">(opcional)</span>
+            </Label>
+            <Input
+              id="vehicle-nickname"
+              placeholder="Ex: Foguete, Monstrinha"
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
+            />
+          </div>
+
+          {/* Color */}
+          <div>
+            <Label
+              htmlFor="vehicle-color"
+              className="text-xs font-medium text-muted-foreground mb-1.5"
+            >
+              Cor{" "}
+              <span className="text-muted-foreground/60">(opcional)</span>
+            </Label>
+            <Input
+              id="vehicle-color"
+              placeholder="Ex: Prata, Vermelho"
+              value={color}
+              onChange={(e) => setColor(e.target.value)}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300"
             />
           </div>
@@ -188,7 +307,7 @@ export default function EditVehiclePage() {
             </Label>
             <RadioGroup
               value={type}
-              onValueChange={setType}
+              onValueChange={handleTypeChange}
               className="grid grid-cols-3 gap-3"
             >
               {vehicleTypes.map((vt) => {
@@ -227,16 +346,19 @@ export default function EditVehiclePage() {
               {fuelOptions.map((fuel) => {
                 const isChecked = fuelTypes.includes(fuel.value);
                 const isLocked = isChecked && usedFuelTypes.has(fuel.value);
+                const isDisallowed =
+                  !isChecked && isFuelDisallowed(type, fuel.value);
+                const isDisabled = isLocked || isDisallowed;
                 return (
                   <div key={fuel.value}>
                     <label
                       className={`flex items-center gap-3 ${
-                        isLocked ? "cursor-not-allowed" : "cursor-pointer"
-                      }`}
+                        isDisabled ? "cursor-not-allowed" : "cursor-pointer"
+                      } ${isDisallowed ? "opacity-40" : ""}`}
                     >
                       <Checkbox
                         checked={isChecked}
-                        disabled={isLocked}
+                        disabled={isDisabled}
                         onCheckedChange={() => toggleFuel(fuel.value)}
                       />
                       <span
