@@ -11,11 +11,11 @@ import { CTAFinal } from "@/components/landing/cta-final";
 import { Footer } from "@/components/landing/footer";
 
 export const metadata: Metadata = {
-  title: "Gasolinha — Controle de Combustível Simples e Gratuito",
+  title: "Gasolinha | Controle de Combustível Simples e Gratuito",
   description:
-    "Registre abastecimentos em segundos e acompanhe o consumo km/L dos seus veículos. Grátis, sem baixar nada — funciona direto do celular.",
+    "Registre abastecimentos em segundos e acompanhe o consumo km/L dos seus veículos. Grátis, sem baixar nada; funciona direto do celular.",
   openGraph: {
-    title: "Gasolinha — Controle de Combustível",
+    title: "Gasolinha | Controle de Combustível",
     description:
       "Saiba exatamente quanto seu carro gasta. Registre abastecimentos e acompanhe o consumo km/L de cada veículo.",
     type: "website",
