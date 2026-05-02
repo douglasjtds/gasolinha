@@ -102,3 +102,32 @@ ALTER TABLE upgrade_interests ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users manage own upgrade interests"
   ON upgrade_interests FOR ALL
   USING (auth.uid() = user_id);
+
+-- ============================================================
+-- 5. Maintenances
+-- ============================================================
+CREATE TABLE maintenances (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  types TEXT[] NOT NULL CHECK (
+    array_length(types, 1) >= 1
+    AND types <@ ARRAY['oil_change', 'tire_change', 'general_inspection']::TEXT[]
+  ),
+  date DATE NOT NULL DEFAULT CURRENT_DATE,
+  odometer NUMERIC NOT NULL,
+  total_cost NUMERIC(10,2) NOT NULL,
+  shop TEXT,
+  notes TEXT,
+  reminders JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_maintenances_vehicle_date ON maintenances(vehicle_id, date DESC);
+CREATE INDEX idx_maintenances_user_id ON maintenances(user_id);
+
+ALTER TABLE maintenances ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own maintenances"
+  ON maintenances FOR ALL
+  USING (auth.uid() = user_id);

@@ -17,6 +17,11 @@ const faqs = [
       "Sim. Carro, moto, caminhonete — qualquer veículo movido a combustível. Você define o tipo de combustível ao cadastrar.",
   },
   {
+    question: "O que eu consigo registrar além de abastecimentos?",
+    answer:
+      "Você também registra manutenções: troca de óleo, troca de pneus e revisão geral. Para cada uma, informa data, km, custo e onde foi feita — e ainda pode anotar a próxima troca para o Gasolinha te lembrar. Registro de manutenções está disponível nos planos Básico e Pro.",
+  },
+  {
     question: "Preciso baixar na App Store ou Google Play?",
     answer:
       "Não. O Gasolinha é um PWA (Progressive Web App) — funciona direto do navegador. Mas você pode instalar no celular como se fosse um app nativo, sem ocupar espaço.",

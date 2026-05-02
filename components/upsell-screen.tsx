@@ -41,7 +41,7 @@ const benefits = [
 ];
 
 type UpsellScreenProps = {
-  type: "vehicle" | "refuel";
+  type: "vehicle" | "refuel" | "maintenance";
   backHref: string;
   usageCount: number;
   usageLimit: number;
@@ -67,6 +67,10 @@ export function UpsellScreen({
   const title =
     type === "vehicle"
       ? "Você atingiu o limite de veículos"
+      : type === "maintenance"
+      ? usageLimit === 0
+        ? "Manutenções estão disponíveis nos planos pagos"
+        : "Você atingiu o limite de manutenções"
       : "Você atingiu o limite de abastecimentos";
 
   const subtitle =
@@ -74,6 +78,10 @@ export function UpsellScreen({
       ? `Seu plano ${currentPlanName} permite ${usageLimit} ${
           usageLimit === 1 ? "veículo" : "veículos"
         }.`
+      : type === "maintenance"
+      ? usageLimit === 0
+        ? `Seu plano ${currentPlanName} não inclui registro de manutenções.`
+        : `Seu plano ${currentPlanName} permite ${usageLimit} manutenções por veículo.`
       : `Seu plano ${currentPlanName} permite ${usageLimit} abastecimentos por veículo.`;
 
   const handleInterest = async () => {
@@ -114,21 +122,24 @@ export function UpsellScreen({
       <p className="text-sm text-muted-foreground mb-1">{subtitle}</p>
 
       {/* Usage counter */}
-      <div className="flex items-center gap-2 mb-6">
-        <div className="flex gap-1">
-          {Array.from({ length: Math.min(usageLimit, 10) }).map((_, i) => (
-            <div
-              key={i}
-              className={`size-2 rounded-full ${
-                i < usageCount ? "bg-primary" : "bg-muted"
-              }`}
-            />
-          ))}
+      {usageLimit > 0 && (
+        <div className="flex items-center gap-2 mb-6">
+          <div className="flex gap-1">
+            {Array.from({ length: Math.min(usageLimit, 10) }).map((_, i) => (
+              <div
+                key={i}
+                className={`size-2 rounded-full ${
+                  i < usageCount ? "bg-primary" : "bg-muted"
+                }`}
+              />
+            ))}
+          </div>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {usageCount} de {usageLimit}
+          </span>
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {usageCount} de {usageLimit}
-        </span>
-      </div>
+      )}
+      {usageLimit === 0 && <div className="mb-6" />}
 
       {/* Benefits */}
       {targetPlanName && (

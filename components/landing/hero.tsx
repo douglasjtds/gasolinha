@@ -21,8 +21,9 @@ export function Hero() {
             Saiba exatamente quanto seu carro gasta
           </h1>
           <p className="mt-4 max-w-lg text-lg text-muted-foreground">
-            Registre seus abastecimentos em segundos e acompanhe o consumo km/L
-            de cada veículo; sem planilha, sem conta de cabeça.
+            Abastecimentos <span className="font-semibold text-foreground">e</span> manutenções — todo o histórico
+            do seu carro num só app. Consumo km/L calculado sozinho; sem planilha,
+            sem conta de cabeça.
           </p>
           <div className="mt-8 flex flex-col gap-3 sm:flex-row">
             <Button size="lg" render={<Link href="/signup" />}>

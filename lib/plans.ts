@@ -14,6 +14,7 @@ export type PlanConfig = {
   name: string;
   vehicleLimit: number;
   refuelLimitPerVehicle: number;
+  maintenanceLimitPerVehicle: number;
   priceLabel: string;
   period: string;
   description: string;
@@ -41,6 +42,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     name: "Grátis",
     vehicleLimit: 1,
     refuelLimitPerVehicle: 5,
+    maintenanceLimitPerVehicle: 0,
     priceLabel: "R$ 0",
     period: "",
     description: "Para experimentar sem compromisso",
@@ -48,6 +50,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       { label: "1 veículo", included: true },
       { label: "5 abastecimentos", included: true },
       { label: "Cálculo de km/L", included: true },
+      { label: "Histórico de manutenções", included: false },
       { label: "Relatórios", included: false },
       { label: "Sem cartão de crédito", included: true },
     ],
@@ -57,6 +60,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     name: "Básico",
     vehicleLimit: 2,
     refuelLimitPerVehicle: 100,
+    maintenanceLimitPerVehicle: 3,
     priceLabel: "R$ 9,90",
     period: "/mês",
     description: "Para quem quer acompanhar de verdade",
@@ -64,6 +68,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       { label: "2 veículos", included: true },
       { label: "100 abastecimentos por veículo", included: true },
       { label: "Cálculo de km/L", included: true },
+      { label: "3 manutenções por veículo", included: true },
       { label: "Relatórios básicos", included: true },
       { label: "Suporte prioritário", included: true },
     ],
@@ -74,6 +79,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     name: "Pro",
     vehicleLimit: 4,
     refuelLimitPerVehicle: Infinity,
+    maintenanceLimitPerVehicle: Infinity,
     priceLabel: "R$ 19,90",
     period: "/mês",
     description: "Para quem tem mais de um veículo",
@@ -81,6 +87,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
       { label: "Até 4 veículos", included: true },
       { label: "Registros ilimitados", included: true },
       { label: "Cálculo de km/L", included: true },
+      { label: "Manutenções ilimitadas", included: true },
       { label: "Relatórios completos + filtros", included: true },
       { label: "Suporte prioritário", included: true },
     ],
@@ -90,12 +97,14 @@ export const PLANS: Record<Plan, PlanConfig> = {
     name: "Enterprise",
     vehicleLimit: Infinity,
     refuelLimitPerVehicle: Infinity,
+    maintenanceLimitPerVehicle: Infinity,
     priceLabel: "A combinar",
     period: "",
     description: "Para frotas e empresas",
     features: [
       { label: "Veículos ilimitados", included: true },
       { label: "Registros ilimitados", included: true },
+      { label: "Manutenções ilimitadas", included: true },
       { label: "Suporte dedicado", included: true },
       { label: "Plano sob medida", included: true },
     ],
