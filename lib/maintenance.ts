@@ -75,6 +75,61 @@ export function isMaintenanceType(value: unknown): value is MaintenanceType {
   );
 }
 
+export function normalizeMaintenance(raw: unknown): Maintenance | null {
+  if (!raw || typeof raw !== "object") {
+    console.warn("normalizeMaintenance: ignoring non-object payload", raw);
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+
+  if (
+    typeof r.id !== "string" ||
+    typeof r.vehicle_id !== "string" ||
+    typeof r.date !== "string" ||
+    typeof r.created_at !== "string"
+  ) {
+    console.warn("normalizeMaintenance: missing required string fields", r.id);
+    return null;
+  }
+
+  const odometer = Number(r.odometer);
+  const total_cost = Number(r.total_cost);
+  if (!Number.isFinite(odometer) || !Number.isFinite(total_cost)) {
+    console.warn("normalizeMaintenance: invalid numeric fields", r.id);
+    return null;
+  }
+
+  const types = Array.isArray(r.types) ? r.types.filter(isMaintenanceType) : [];
+  if (types.length === 0) {
+    console.warn(
+      "normalizeMaintenance: no valid maintenance types",
+      r.id,
+      r.types
+    );
+    return null;
+  }
+
+  const shop = typeof r.shop === "string" ? r.shop : null;
+  const notes = typeof r.notes === "string" ? r.notes : null;
+  const reminders =
+    r.reminders && typeof r.reminders === "object"
+      ? (r.reminders as MaintenanceReminders)
+      : null;
+
+  return {
+    id: r.id,
+    vehicle_id: r.vehicle_id,
+    types,
+    date: r.date,
+    odometer,
+    total_cost,
+    shop,
+    notes,
+    reminders,
+    created_at: r.created_at,
+  };
+}
+
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const ODOMETER_WARNING_THRESHOLD = 500;
 const DATE_WARNING_THRESHOLD_DAYS = 30;
@@ -216,24 +271,12 @@ export type ParsedMaintenance = {
   reminders: MaintenanceReminders | null;
 };
 
-export function maintenanceToFormValues(m: {
-  types: unknown;
-  date: string;
-  odometer: number;
-  total_cost: number;
-  shop: string | null;
-  notes: string | null;
-  reminders: unknown;
-}): MaintenanceFormValues {
-  const rawTypes = m.types;
-  const parsedTypes = Array.isArray(rawTypes)
-    ? rawTypes.filter(isMaintenanceType)
-    : [];
-  const reminders = (m.reminders ?? null) as MaintenanceReminders | null;
+export function maintenanceToFormValues(m: Maintenance): MaintenanceFormValues {
+  const reminders = m.reminders;
   const oil = reminders?.oil_change;
   const inspection = reminders?.general_inspection;
   return {
-    types: parsedTypes.length > 0 ? parsedTypes : ["oil_change"],
+    types: m.types.length > 0 ? m.types : ["oil_change"],
     date: m.date,
     odometer: String(m.odometer),
     totalCost: String(m.total_cost),

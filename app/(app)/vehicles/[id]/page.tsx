@@ -29,6 +29,7 @@ import {
   MAINTENANCE_TYPE_ICONS,
   REMINDER_LABELS,
   getPendingAlerts,
+  normalizeMaintenance,
   type Maintenance,
 } from "@/lib/maintenance";
 import {
@@ -146,7 +147,11 @@ export default function VehicleDetailPage() {
       if (cached) {
         setVehicle(cached.data.vehicle);
         setRefuels(cached.data.refuels);
-        setMaintenances(cached.data.maintenances ?? []);
+        setMaintenances(
+          (cached.data.maintenances ?? [])
+            .map(normalizeMaintenance)
+            .filter((m): m is Maintenance => m !== null)
+        );
         setLoading(false);
       }
 
@@ -186,8 +191,9 @@ export default function VehicleDetailPage() {
       }
 
       const freshRefuels = refuelsRes.data || [];
-      const freshMaintenances = (maintenancesRes.data ||
-        []) as Maintenance[];
+      const freshMaintenances = (maintenancesRes.data ?? [])
+        .map(normalizeMaintenance)
+        .filter((m): m is Maintenance => m !== null);
       setVehicle(vehicleRes.data);
       setRefuels(freshRefuels);
       setMaintenances(freshMaintenances);

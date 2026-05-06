@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { MaintenanceForm } from "@/components/maintenance-form";
 import {
   maintenanceToFormValues,
+  normalizeMaintenance,
   type MaintenanceFormValues,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
@@ -53,13 +54,17 @@ export default function EditMaintenancePage() {
           .single(),
       ]);
 
-      if (!vehicleRes.data || !maintenanceRes.data) {
+      const normalized = maintenanceRes.data
+        ? normalizeMaintenance(maintenanceRes.data)
+        : null;
+
+      if (!vehicleRes.data || !normalized) {
         router.push(`/vehicles/${vehicleId}`);
         return;
       }
 
       setVehicle(vehicleRes.data);
-      setInitialValues(maintenanceToFormValues(maintenanceRes.data));
+      setInitialValues(maintenanceToFormValues(normalized));
       setPageLoading(false);
     }
     fetchData();
