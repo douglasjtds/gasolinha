@@ -15,7 +15,8 @@ ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own profile"
   ON profiles FOR ALL
-  USING (auth.uid() = id);
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
 
 -- Auto-create profile on signup
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -57,7 +58,8 @@ ALTER TABLE vehicles ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own vehicles"
   ON vehicles FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================
 -- 3. Refuels
@@ -85,7 +87,8 @@ ALTER TABLE refuels ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own refuels"
   ON refuels FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================
 -- 4. Upgrade Interests
@@ -101,7 +104,8 @@ ALTER TABLE upgrade_interests ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own upgrade interests"
   ON upgrade_interests FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================
 -- 5. Maintenances
@@ -130,4 +134,5 @@ ALTER TABLE maintenances ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own maintenances"
   ON maintenances FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
