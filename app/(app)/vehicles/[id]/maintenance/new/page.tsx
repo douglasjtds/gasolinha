@@ -268,7 +268,13 @@ export default function NewMaintenancePage() {
     });
 
     if (insertError) {
-      setError("Erro ao registrar manutenção. Tente novamente.");
+      if (insertError.message?.includes("maintenance_limit_reached")) {
+        setError(
+          `Limite de manutenções atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
+        );
+      } else {
+        setError("Erro ao registrar manutenção. Tente novamente.");
+      }
       setLoading(false);
       return;
     }

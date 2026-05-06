@@ -281,7 +281,13 @@ export default function NewRefuelPage() {
     });
 
     if (insertError) {
-      setError("Erro ao registrar abastecimento. Tente novamente.");
+      if (insertError.message?.includes("refuel_limit_reached")) {
+        setError(
+          `Limite de abastecimentos atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
+        );
+      } else {
+        setError("Erro ao registrar abastecimento. Tente novamente.");
+      }
       setLoading(false);
       return;
     }
