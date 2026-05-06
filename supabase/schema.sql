@@ -136,3 +136,37 @@ CREATE POLICY "Users manage own maintenances"
   ON maintenances FOR ALL
   USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
+
+-- ============================================================
+-- 6. Vehicle Ownership Enforcement (cross-table integrity)
+-- ============================================================
+-- Garante que refuels.vehicle_id e maintenances.vehicle_id sempre
+-- pertencem ao mesmo user_id da linha — RLS sozinho não cobre isso.
+
+CREATE OR REPLACE FUNCTION public.check_vehicle_belongs_to_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.vehicles
+    WHERE id = NEW.vehicle_id
+      AND user_id = NEW.user_id
+  ) THEN
+    RAISE EXCEPTION
+      'vehicle % does not belong to user % (cross-table ownership check failed)',
+      NEW.vehicle_id, NEW.user_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER enforce_vehicle_ownership_on_refuels
+  BEFORE INSERT OR UPDATE ON refuels
+  FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_belongs_to_user();
+
+CREATE TRIGGER enforce_vehicle_ownership_on_maintenances
+  BEFORE INSERT OR UPDATE ON maintenances
+  FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_belongs_to_user();
