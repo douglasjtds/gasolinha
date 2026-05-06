@@ -182,3 +182,67 @@ export function getPendingAlerts(
     .flatMap((m) => computeRemindersForMaintenance(m, currentOdometer, today))
     .filter((a) => a.status !== "none");
 }
+
+// --- Form utilities ---
+
+export function sanitizeDecimal(value: string): string {
+  return value.replace(/[^0-9.,]/g, "");
+}
+
+export function parseDecimal(value: string): number {
+  return parseFloat(value.replace(",", "."));
+}
+
+export type MaintenanceFormValues = {
+  types: MaintenanceType[];
+  date: string;
+  odometer: string;
+  totalCost: string;
+  shop: string;
+  notes: string;
+  oilNextOdometer: string;
+  oilNextDate: string;
+  inspectionNextOdometer: string;
+  inspectionNextDate: string;
+};
+
+export type ParsedMaintenance = {
+  types: MaintenanceType[];
+  date: string;
+  odometer: number;
+  totalCost: number;
+  shop: string | null;
+  notes: string | null;
+  reminders: MaintenanceReminders | null;
+};
+
+export function maintenanceToFormValues(m: {
+  types: unknown;
+  date: string;
+  odometer: number;
+  total_cost: number;
+  shop: string | null;
+  notes: string | null;
+  reminders: unknown;
+}): MaintenanceFormValues {
+  const rawTypes = m.types;
+  const parsedTypes = Array.isArray(rawTypes)
+    ? rawTypes.filter(isMaintenanceType)
+    : [];
+  const reminders = (m.reminders ?? null) as MaintenanceReminders | null;
+  const oil = reminders?.oil_change;
+  const inspection = reminders?.general_inspection;
+  return {
+    types: parsedTypes.length > 0 ? parsedTypes : ["oil_change"],
+    date: m.date,
+    odometer: String(m.odometer),
+    totalCost: String(m.total_cost),
+    shop: m.shop ?? "",
+    notes: m.notes ?? "",
+    oilNextOdometer: oil?.odometer != null ? String(oil.odometer) : "",
+    oilNextDate: oil?.date ?? "",
+    inspectionNextOdometer:
+      inspection?.odometer != null ? String(inspection.odometer) : "",
+    inspectionNextDate: inspection?.date ?? "",
+  };
+}
