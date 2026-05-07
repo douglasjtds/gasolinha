@@ -19,6 +19,7 @@ import {
   type Plan,
 } from "@/lib/plans";
 import { getBrasiliaToday } from "@/lib/date";
+import { formatBRL } from "@/lib/currency";
 
 type Vehicle = {
   id: string;
@@ -590,7 +591,7 @@ export default function NewRefuelPage() {
                 {previewPricePerLiter !== null && (
                   <div>
                     <p className="text-base font-bold tabular-nums">
-                      R$ {previewPricePerLiter.toFixed(2)}
+                      {formatBRL(previewPricePerLiter)}
                     </p>
                     <p className="text-[10px] text-muted-foreground">por litro</p>
                   </div>

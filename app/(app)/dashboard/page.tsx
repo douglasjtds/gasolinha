@@ -299,7 +299,10 @@ export default function DashboardPage() {
                         </div>
                         <p className="text-sm font-semibold tabular-nums">
                           {stats.monthSpending > 0
-                            ? stats.monthSpending.toFixed(0)
+                            ? stats.monthSpending.toLocaleString("pt-BR", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })
                             : "—"}
                         </p>
                         <p className="text-[10px] text-muted-foreground">

@@ -24,6 +24,8 @@ import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { getBrasiliaMonthStart, formatDateBR, getBrasiliaToday } from "@/lib/date";
+import { formatBRL } from "@/lib/currency";
+
 import {
   MAINTENANCE_TYPE_LABELS,
   MAINTENANCE_TYPE_ICONS,
@@ -450,9 +452,7 @@ export default function VehicleDetailPage() {
             <CardContent className="text-center">
               <Banknote className="size-4 text-secondary mx-auto mb-1" />
               <p className="text-lg font-bold tabular-nums">
-                {monthSpending > 0
-                  ? `R$ ${monthSpending.toFixed(0)}`
-                  : "—"}
+                {monthSpending > 0 ? formatBRL(monthSpending) : "—"}
               </p>
               <p className="text-[11px] text-muted-foreground">gasto no mês</p>
             </CardContent>
@@ -640,7 +640,7 @@ export default function VehicleDetailPage() {
                             </p>
                             <span className="text-muted-foreground">·</span>
                             <p className="text-sm text-muted-foreground tabular-nums">
-                              R$ {Number(refuel.total_cost).toFixed(2)}
+                              {formatBRL(refuel.total_cost)}
                             </p>
                           </div>
                           <p className="text-xs text-muted-foreground">
@@ -866,7 +866,7 @@ export default function VehicleDetailPage() {
                               </div>
                               <div className="text-right">
                                 <p className="text-sm font-semibold tabular-nums">
-                                  R$ {Number(maintenance.total_cost).toFixed(0)}
+                                  {formatBRL(maintenance.total_cost)}
                                 </p>
                               </div>
                               <ChevronRight className="size-4 text-muted-foreground/40 -mr-1" />
@@ -1009,7 +1009,7 @@ export default function VehicleDetailPage() {
               <div>
                 <p className="text-xs text-muted-foreground">Valor total</p>
                 <p className="font-medium tabular-nums">
-                  R$ {Number(detailTarget.total_cost).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                  {formatBRL(detailTarget.total_cost)}
                 </p>
               </div>
 
@@ -1017,7 +1017,7 @@ export default function VehicleDetailPage() {
                 <p className="text-xs text-muted-foreground">Preço por litro</p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.price_per_liter !== null
-                    ? `R$ ${Number(detailTarget.price_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                    ? formatBRL(detailTarget.price_per_liter)
                     : "—"}
                 </p>
               </div>
@@ -1158,11 +1158,7 @@ export default function VehicleDetailPage() {
               <div>
                 <p className="text-xs text-muted-foreground">Valor</p>
                 <p className="font-medium tabular-nums">
-                  R${" "}
-                  {Number(detailMaintenanceTarget.total_cost).toLocaleString(
-                    "pt-BR",
-                    { minimumFractionDigits: 2 }
-                  )}
+                  {formatBRL(detailMaintenanceTarget.total_cost)}
                 </p>
               </div>
 
