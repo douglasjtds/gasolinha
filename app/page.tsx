@@ -14,7 +14,7 @@ import { Footer } from "@/components/landing/footer";
 export const metadata: Metadata = {
   title: "Gasolinha | Controle de Combustível Simples e Gratuito",
   description:
-    "Registre abastecimentos e manutenções em segundos e acompanhe o consumo km/L dos seus veículos. Grátis, sem baixar nada; funciona direto do celular.",
+    "Registre abastecimentos e manutenções em segundos e acompanhe o consumo km/L dos seus veículos. Grátis para começar, sem baixar nada; funciona direto do celular.",
   openGraph: {
     title: "Gasolinha | Controle de Combustível",
     description:

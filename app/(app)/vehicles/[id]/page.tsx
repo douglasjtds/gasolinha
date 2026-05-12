@@ -20,11 +20,15 @@ import {
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
 import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
-import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
+import {
+  getRecalculationAfterDelete,
+  getAvgMonthlySpending,
+} from "@/lib/refuel-calculations";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
-import { getBrasiliaMonthStart, formatDateBR, getBrasiliaToday } from "@/lib/date";
+import { formatDateBR, getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
+import { InfoPopover } from "@/components/info-popover";
 
 import {
   MAINTENANCE_TYPE_LABELS,
@@ -371,10 +375,8 @@ export default function VehicleDetailPage() {
       ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
       : null;
 
-  const monthStart = getBrasiliaMonthStart();
-  const monthSpending = refuels
-    .filter((r) => r.date >= monthStart)
-    .reduce((sum, r) => sum + Number(r.total_cost), 0);
+  const { value: avgMonthlySpending, monthsCount } =
+    getAvgMonthlySpending(refuels);
 
   const totalKm =
     refuels.length >= 2
@@ -452,9 +454,17 @@ export default function VehicleDetailPage() {
             <CardContent className="text-center">
               <Banknote className="size-4 text-secondary mx-auto mb-1" />
               <p className="text-lg font-bold tabular-nums">
-                {monthSpending > 0 ? formatBRL(monthSpending) : "—"}
+                {avgMonthlySpending > 0 ? formatBRL(avgMonthlySpending) : "—"}
               </p>
-              <p className="text-[11px] text-muted-foreground">gasto no mês</p>
+              <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                média mensal
+                <InfoPopover>
+                  Considera apenas os meses em que houve abastecimento
+                  registrado ({monthsCount}{" "}
+                  {monthsCount === 1 ? "mês" : "meses"} no histórico). Meses sem
+                  registro não entram no cálculo.
+                </InfoPopover>
+              </p>
             </CardContent>
           </Card>
           <Card size="sm">
