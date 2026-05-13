@@ -15,7 +15,8 @@ ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own profile"
   ON profiles FOR ALL
-  USING (auth.uid() = id);
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
 
 -- Auto-create profile on signup
 CREATE OR REPLACE FUNCTION public.handle_new_user()
@@ -57,7 +58,8 @@ ALTER TABLE vehicles ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own vehicles"
   ON vehicles FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================
 -- 3. Refuels
@@ -85,7 +87,8 @@ ALTER TABLE refuels ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own refuels"
   ON refuels FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
 
 -- ============================================================
 -- 4. Upgrade Interests
@@ -101,4 +104,168 @@ ALTER TABLE upgrade_interests ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Users manage own upgrade interests"
   ON upgrade_interests FOR ALL
-  USING (auth.uid() = user_id);
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- ============================================================
+-- 5. Maintenances
+-- ============================================================
+CREATE TABLE maintenances (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  vehicle_id UUID NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  types TEXT[] NOT NULL CHECK (
+    array_length(types, 1) >= 1
+    AND types <@ ARRAY['oil_change', 'tire_change', 'general_inspection']::TEXT[]
+  ),
+  date DATE NOT NULL DEFAULT CURRENT_DATE,
+  odometer NUMERIC NOT NULL,
+  total_cost NUMERIC(10,2) NOT NULL,
+  shop TEXT,
+  notes TEXT,
+  reminders JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_maintenances_vehicle_date ON maintenances(vehicle_id, date DESC);
+CREATE INDEX idx_maintenances_user_id ON maintenances(user_id);
+
+ALTER TABLE maintenances ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users manage own maintenances"
+  ON maintenances FOR ALL
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+-- ============================================================
+-- 6. Vehicle Ownership Enforcement (cross-table integrity)
+-- ============================================================
+-- Garante que refuels.vehicle_id e maintenances.vehicle_id sempre
+-- pertencem ao mesmo user_id da linha — RLS sozinho não cobre isso.
+
+CREATE OR REPLACE FUNCTION public.check_vehicle_belongs_to_user()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.vehicles
+    WHERE id = NEW.vehicle_id
+      AND user_id = NEW.user_id
+  ) THEN
+    RAISE EXCEPTION
+      'vehicle % does not belong to user % (cross-table ownership check failed)',
+      NEW.vehicle_id, NEW.user_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER enforce_vehicle_ownership_on_refuels
+  BEFORE INSERT OR UPDATE ON refuels
+  FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_belongs_to_user();
+
+CREATE TRIGGER enforce_vehicle_ownership_on_maintenances
+  BEFORE INSERT OR UPDATE ON maintenances
+  FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_belongs_to_user();
+
+-- ============================================================
+-- 7. Plan Limit Enforcement (server-side billing guard)
+-- ============================================================
+-- Reforça os limites de plano server-side. Cliente continua validando para UX,
+-- mas o banco é a fonte da verdade — impede bypass via DevTools/state edit.
+--
+-- IMPORTANTE: estes limites espelham lib/plans.ts. Mantenha os dois sincronizados.
+-- free=0/5 (manut./refuel), basic=3/100, pro=ilimitado, enterprise=ilimitado.
+--
+-- Usamos duas functions separadas (em vez de uma com TG_TABLE_NAME) porque
+-- cada limite vem de um campo distinto do plano e SQL dinâmico para count()
+-- prejudica a legibilidade. A duplicação aqui é mínima e intencional.
+
+CREATE OR REPLACE FUNCTION public.check_maintenance_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  user_plan TEXT;
+  plan_limit INT;
+  current_count INT;
+BEGIN
+  SELECT plan INTO user_plan
+  FROM public.profiles
+  WHERE id = NEW.user_id;
+
+  plan_limit := CASE user_plan
+    WHEN 'free'       THEN 0
+    WHEN 'basic'      THEN 3
+    WHEN 'pro'        THEN -1   -- unlimited
+    WHEN 'enterprise' THEN -1   -- unlimited
+    ELSE 0                      -- desconhecido = mais restritivo
+  END;
+
+  IF plan_limit < 0 THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT count(*) INTO current_count
+  FROM public.maintenances
+  WHERE vehicle_id = NEW.vehicle_id;
+
+  IF current_count >= plan_limit THEN
+    RAISE EXCEPTION 'maintenance_limit_reached'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER enforce_maintenance_limit
+  BEFORE INSERT ON maintenances
+  FOR EACH ROW EXECUTE FUNCTION public.check_maintenance_limit();
+
+CREATE OR REPLACE FUNCTION public.check_refuel_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  user_plan TEXT;
+  plan_limit INT;
+  current_count INT;
+BEGIN
+  SELECT plan INTO user_plan
+  FROM public.profiles
+  WHERE id = NEW.user_id;
+
+  plan_limit := CASE user_plan
+    WHEN 'free'       THEN 5
+    WHEN 'basic'      THEN 100
+    WHEN 'pro'        THEN -1
+    WHEN 'enterprise' THEN -1
+    ELSE 5
+  END;
+
+  IF plan_limit < 0 THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT count(*) INTO current_count
+  FROM public.refuels
+  WHERE vehicle_id = NEW.vehicle_id;
+
+  IF current_count >= plan_limit THEN
+    RAISE EXCEPTION 'refuel_limit_reached'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER enforce_refuel_limit
+  BEFORE INSERT ON refuels
+  FOR EACH ROW EXECUTE FUNCTION public.check_refuel_limit();

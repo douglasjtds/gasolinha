@@ -1,0 +1,291 @@
+import { Droplet, Circle, Wrench, type LucideIcon } from "lucide-react";
+
+export type MaintenanceType = "oil_change" | "tire_change" | "general_inspection";
+
+export const MAINTENANCE_TYPES: MaintenanceType[] = [
+  "oil_change",
+  "tire_change",
+  "general_inspection",
+];
+
+export const MAINTENANCE_TYPE_LABELS: Record<MaintenanceType, string> = {
+  oil_change: "Troca de óleo",
+  tire_change: "Troca de pneus",
+  general_inspection: "Revisão geral",
+};
+
+export const MAINTENANCE_TYPE_ICONS: Record<MaintenanceType, LucideIcon> = {
+  oil_change: Droplet,
+  tire_change: Circle,
+  general_inspection: Wrench,
+};
+
+export type ReminderableType = "oil_change" | "general_inspection";
+
+export const REMINDERABLE_TYPES: ReminderableType[] = [
+  "oil_change",
+  "general_inspection",
+];
+
+export const REMINDER_LABELS: Record<ReminderableType, string> = {
+  oil_change: "Próxima troca de óleo",
+  general_inspection: "Próxima revisão geral",
+};
+
+export function isReminderable(t: MaintenanceType): t is ReminderableType {
+  return t === "oil_change" || t === "general_inspection";
+}
+
+export type MaintenanceReminder = {
+  odometer: number | null;
+  date: string | null;
+};
+
+export type MaintenanceReminders = Partial<
+  Record<MaintenanceType, MaintenanceReminder>
+>;
+
+export type Maintenance = {
+  id: string;
+  vehicle_id: string;
+  types: MaintenanceType[];
+  date: string;
+  odometer: number;
+  total_cost: number;
+  shop: string | null;
+  notes: string | null;
+  reminders: MaintenanceReminders | null;
+  created_at: string;
+};
+
+export type MaintenanceAlertStatus = "none" | "upcoming" | "overdue";
+
+export type MaintenanceAlert = {
+  maintenance: Maintenance;
+  reminderType: MaintenanceType;
+  status: MaintenanceAlertStatus;
+  kmRemaining: number | null;
+  daysRemaining: number | null;
+};
+
+export function isMaintenanceType(value: unknown): value is MaintenanceType {
+  return (
+    typeof value === "string" &&
+    (MAINTENANCE_TYPES as string[]).includes(value)
+  );
+}
+
+export function normalizeMaintenance(raw: unknown): Maintenance | null {
+  if (!raw || typeof raw !== "object") {
+    console.warn("normalizeMaintenance: ignoring non-object payload", raw);
+    return null;
+  }
+  const r = raw as Record<string, unknown>;
+
+  if (
+    typeof r.id !== "string" ||
+    typeof r.vehicle_id !== "string" ||
+    typeof r.date !== "string" ||
+    typeof r.created_at !== "string"
+  ) {
+    console.warn("normalizeMaintenance: missing required string fields", r.id);
+    return null;
+  }
+
+  const odometer = Number(r.odometer);
+  const total_cost = Number(r.total_cost);
+  if (!Number.isFinite(odometer) || !Number.isFinite(total_cost)) {
+    console.warn("normalizeMaintenance: invalid numeric fields", r.id);
+    return null;
+  }
+
+  const types = Array.isArray(r.types) ? r.types.filter(isMaintenanceType) : [];
+  if (types.length === 0) {
+    console.warn(
+      "normalizeMaintenance: no valid maintenance types",
+      r.id,
+      r.types
+    );
+    return null;
+  }
+
+  const shop = typeof r.shop === "string" ? r.shop : null;
+  const notes = typeof r.notes === "string" ? r.notes : null;
+  const reminders =
+    r.reminders && typeof r.reminders === "object"
+      ? (r.reminders as MaintenanceReminders)
+      : null;
+
+  return {
+    id: r.id,
+    vehicle_id: r.vehicle_id,
+    types,
+    date: r.date,
+    odometer,
+    total_cost,
+    shop,
+    notes,
+    reminders,
+    created_at: r.created_at,
+  };
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const ODOMETER_WARNING_THRESHOLD = 500;
+const DATE_WARNING_THRESHOLD_DAYS = 30;
+
+function parseISODateToUTC(dateStr: string): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function computeReminderAlert(
+  maintenance: Maintenance,
+  reminderType: MaintenanceType,
+  reminder: MaintenanceReminder,
+  currentOdometer: number | null,
+  today: string
+): MaintenanceAlert {
+  const hasOdometer =
+    reminder.odometer !== null && reminder.odometer !== undefined;
+  const hasDate = reminder.date !== null && reminder.date !== undefined;
+
+  if (!hasOdometer && !hasDate) {
+    return {
+      maintenance,
+      reminderType,
+      status: "none",
+      kmRemaining: null,
+      daysRemaining: null,
+    };
+  }
+
+  let kmRemaining: number | null = null;
+  if (hasOdometer && currentOdometer !== null) {
+    kmRemaining = Number(reminder.odometer) - currentOdometer;
+  }
+
+  let daysRemaining: number | null = null;
+  if (hasDate) {
+    const next = parseISODateToUTC(reminder.date as string);
+    const ref = parseISODateToUTC(today);
+    daysRemaining = Math.round((next.getTime() - ref.getTime()) / MS_PER_DAY);
+  }
+
+  const isOverdueByKm = kmRemaining !== null && kmRemaining <= 0;
+  const isOverdueByDate = daysRemaining !== null && daysRemaining < 0;
+
+  if (isOverdueByKm || isOverdueByDate) {
+    return {
+      maintenance,
+      reminderType,
+      status: "overdue",
+      kmRemaining,
+      daysRemaining,
+    };
+  }
+
+  const isUpcomingByKm =
+    kmRemaining !== null && kmRemaining <= ODOMETER_WARNING_THRESHOLD;
+  const isUpcomingByDate =
+    daysRemaining !== null && daysRemaining <= DATE_WARNING_THRESHOLD_DAYS;
+
+  if (isUpcomingByKm || isUpcomingByDate) {
+    return {
+      maintenance,
+      reminderType,
+      status: "upcoming",
+      kmRemaining,
+      daysRemaining,
+    };
+  }
+
+  return {
+    maintenance,
+    reminderType,
+    status: "none",
+    kmRemaining,
+    daysRemaining,
+  };
+}
+
+export function computeRemindersForMaintenance(
+  maintenance: Maintenance,
+  currentOdometer: number | null,
+  today: string
+): MaintenanceAlert[] {
+  const reminders = maintenance.reminders;
+  if (!reminders) return [];
+
+  const alerts: MaintenanceAlert[] = [];
+  for (const type of REMINDERABLE_TYPES) {
+    const reminder = reminders[type];
+    if (!reminder) continue;
+    alerts.push(
+      computeReminderAlert(maintenance, type, reminder, currentOdometer, today)
+    );
+  }
+  return alerts;
+}
+
+export function getPendingAlerts(
+  maintenances: Maintenance[],
+  currentOdometer: number | null,
+  today: string
+): MaintenanceAlert[] {
+  return maintenances
+    .flatMap((m) => computeRemindersForMaintenance(m, currentOdometer, today))
+    .filter((a) => a.status !== "none");
+}
+
+// --- Form utilities ---
+
+export function sanitizeDecimal(value: string): string {
+  return value.replace(/[^0-9.,]/g, "");
+}
+
+export function parseDecimal(value: string): number {
+  return parseFloat(value.replace(",", "."));
+}
+
+export type MaintenanceFormValues = {
+  types: MaintenanceType[];
+  date: string;
+  odometer: string;
+  totalCost: string;
+  shop: string;
+  notes: string;
+  oilNextOdometer: string;
+  oilNextDate: string;
+  inspectionNextOdometer: string;
+  inspectionNextDate: string;
+};
+
+export type ParsedMaintenance = {
+  types: MaintenanceType[];
+  date: string;
+  odometer: number;
+  totalCost: number;
+  shop: string | null;
+  notes: string | null;
+  reminders: MaintenanceReminders | null;
+};
+
+export function maintenanceToFormValues(m: Maintenance): MaintenanceFormValues {
+  const reminders = m.reminders;
+  const oil = reminders?.oil_change;
+  const inspection = reminders?.general_inspection;
+  return {
+    types: m.types.length > 0 ? m.types : ["oil_change"],
+    date: m.date,
+    odometer: String(m.odometer),
+    totalCost: String(m.total_cost),
+    shop: m.shop ?? "",
+    notes: m.notes ?? "",
+    oilNextOdometer: oil?.odometer != null ? String(oil.odometer) : "",
+    oilNextDate: oil?.date ?? "",
+    inspectionNextOdometer:
+      inspection?.odometer != null ? String(inspection.odometer) : "",
+    inspectionNextDate: inspection?.date ?? "",
+  };
+}

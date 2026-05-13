@@ -19,7 +19,8 @@ import { InstallPromptBanner } from "@/components/install-prompt-banner";
 import { PlanStatusCard } from "@/components/plan-status-card";
 import { readCache, writeCache } from "@/lib/offline-cache";
 import { PLANS, isPlan, type Plan } from "@/lib/plans";
-import { getBrasiliaMonthStart } from "@/lib/date";
+import { getAvgMonthlySpending } from "@/lib/refuel-calculations";
+import { InfoPopover } from "@/components/info-popover";
 import {
   Car,
   Bike,
@@ -92,12 +93,10 @@ function getVehicleStats(refuels: Refuel[]) {
       ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
       : null;
 
-  const monthStart = getBrasiliaMonthStart();
-  const monthSpending = refuels
-    .filter((r) => r.date >= monthStart)
-    .reduce((sum, r) => sum + Number(r.total_cost), 0);
+  const { value: avgMonthlySpending, monthsCount } =
+    getAvgMonthlySpending(refuels);
 
-  return { lastRefuel, avgKmL, monthSpending };
+  return { lastRefuel, avgKmL, avgMonthlySpending, monthsCount };
 }
 
 export default function DashboardPage() {
@@ -298,12 +297,23 @@ export default function DashboardPage() {
                           <span className="text-[10px] text-muted-foreground font-medium">R$</span>
                         </div>
                         <p className="text-sm font-semibold tabular-nums">
-                          {stats.monthSpending > 0
-                            ? stats.monthSpending.toFixed(0)
+                          {stats.avgMonthlySpending > 0
+                            ? stats.avgMonthlySpending.toLocaleString("pt-BR", {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })
                             : "—"}
                         </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          este mês
+                        <p
+                          className="text-[10px] text-muted-foreground inline-flex items-center gap-0.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          média/mês
+                          <InfoPopover>
+                            Média sobre {stats.monthsCount}{" "}
+                            {stats.monthsCount === 1 ? "mês" : "meses"} com
+                            abastecimento registrado.
+                          </InfoPopover>
                         </p>
                       </div>
                     </div>

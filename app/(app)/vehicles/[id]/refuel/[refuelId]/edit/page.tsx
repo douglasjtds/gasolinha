@@ -12,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { getBrasiliaToday } from "@/lib/date";
+import { formatBRL } from "@/lib/currency";
 
 type Vehicle = {
   id: string;
@@ -594,7 +595,7 @@ export default function EditRefuelPage() {
                 {previewPricePerLiter !== null && (
                   <div>
                     <p className="text-base font-bold tabular-nums">
-                      R$ {previewPricePerLiter.toFixed(2)}
+                      {formatBRL(previewPricePerLiter)}
                     </p>
                     <p className="text-[10px] text-muted-foreground">por litro</p>
                   </div>

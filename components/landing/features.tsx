@@ -21,7 +21,7 @@ const features = [
     icon: Car,
     title: "Todos os seus veículos",
     description:
-      "Carro, moto, o que for — cada um com seu histórico separado e organizado.",
+      "Carro, moto, caminhão, o que for; cada um com seu histórico separado e organizado.",
     large: false,
     dark: false,
   },

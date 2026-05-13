@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -19,10 +19,25 @@ import {
   SwipeableRow,
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
-import { getRecalculationAfterDelete } from "@/lib/refuel-calculations";
+import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
+import {
+  getRecalculationAfterDelete,
+  getAvgMonthlySpending,
+} from "@/lib/refuel-calculations";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
-import { getBrasiliaMonthStart, formatDateBR } from "@/lib/date";
+import { formatDateBR, getBrasiliaToday } from "@/lib/date";
+import { formatBRL } from "@/lib/currency";
+import { InfoPopover } from "@/components/info-popover";
+
+import {
+  MAINTENANCE_TYPE_LABELS,
+  MAINTENANCE_TYPE_ICONS,
+  REMINDER_LABELS,
+  getPendingAlerts,
+  normalizeMaintenance,
+  type Maintenance,
+} from "@/lib/maintenance";
 import {
   Car,
   Bike,
@@ -36,6 +51,8 @@ import {
   Pencil,
   Trash2,
   ChevronRight,
+  Wrench,
+  Store,
 } from "lucide-react";
 
 type Refuel = {
@@ -84,22 +101,37 @@ function fuelLabel(fuel: string): string {
   return labels[fuel] || fuel;
 }
 
+type TabId = "refuels" | "maintenance";
+
 export default function VehicleDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const vehicleId = params.id as string;
+
+  const initialTab: TabId =
+    searchParams.get("tab") === "maintenance" ? "maintenance" : "refuels";
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [refuels, setRefuels] = useState<Refuel[]>([]);
+  const [maintenances, setMaintenances] = useState<Maintenance[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<Refuel | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteMaintenanceTarget, setDeleteMaintenanceTarget] =
+    useState<Maintenance | null>(null);
+  const [deletingMaintenance, setDeletingMaintenance] = useState(false);
+  const [detailMaintenanceTarget, setDetailMaintenanceTarget] =
+    useState<Maintenance | null>(null);
   const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
   const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
+  const [maintenanceLimit, setMaintenanceLimit] = useState(0);
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<Refuel | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
+  const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
   useEffect(() => {
     async function fetchData() {
@@ -113,16 +145,23 @@ export default function VehicleDetailPage() {
       }
 
       const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
-      const cached = readCache<{ vehicle: Vehicle; refuels: Refuel[] }>(
-        cacheKey
-      );
+      const cached = readCache<{
+        vehicle: Vehicle;
+        refuels: Refuel[];
+        maintenances?: Maintenance[];
+      }>(cacheKey);
       if (cached) {
         setVehicle(cached.data.vehicle);
         setRefuels(cached.data.refuels);
+        setMaintenances(
+          (cached.data.maintenances ?? [])
+            .map(normalizeMaintenance)
+            .filter((m): m is Maintenance => m !== null)
+        );
         setLoading(false);
       }
 
-      const [vehicleRes, refuelsRes, plan] = await Promise.all([
+      const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
         supabase
           .from("vehicles")
           .select("*")
@@ -137,10 +176,18 @@ export default function VehicleDetailPage() {
           .eq("user_id", user.id)
           .order("date", { ascending: false })
           .order("created_at", { ascending: false }),
+        supabase
+          .from("maintenances")
+          .select("*")
+          .eq("vehicle_id", vehicleId)
+          .eq("user_id", user.id)
+          .order("date", { ascending: false })
+          .order("created_at", { ascending: false }),
         getUserPlan(supabase, user.id),
       ]);
 
       setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
+      setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
 
       if (!vehicleRes.data) {
         // Vehicle no longer active (or never existed) — drop stale cache
@@ -150,11 +197,16 @@ export default function VehicleDetailPage() {
       }
 
       const freshRefuels = refuelsRes.data || [];
+      const freshMaintenances = (maintenancesRes.data ?? [])
+        .map(normalizeMaintenance)
+        .filter((m): m is Maintenance => m !== null);
       setVehicle(vehicleRes.data);
       setRefuels(freshRefuels);
+      setMaintenances(freshMaintenances);
       writeCache(cacheKey, {
         vehicle: vehicleRes.data,
         refuels: freshRefuels,
+        maintenances: freshMaintenances,
       });
       setLoading(false);
     }
@@ -225,6 +277,43 @@ export default function VehicleDetailPage() {
     setOpenRowId(null);
   }, [deleteTarget, refuels, vehicle, vehicleId]);
 
+  const handleDeleteMaintenance = useCallback(async () => {
+    if (!deleteMaintenanceTarget) return;
+    setDeletingMaintenance(true);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("maintenances")
+      .delete()
+      .eq("id", deleteMaintenanceTarget.id);
+
+    if (error) {
+      toast.error("Erro ao excluir manutenção.");
+      setDeletingMaintenance(false);
+      return;
+    }
+
+    let nextMaintenances: Maintenance[] = [];
+    setMaintenances((prev) => {
+      const next = prev.filter((m) => m.id !== deleteMaintenanceTarget.id);
+      nextMaintenances = next;
+      return next;
+    });
+
+    if (vehicle) {
+      writeCache(`gasolinha:cache:vehicle:${vehicleId}`, {
+        vehicle,
+        refuels,
+        maintenances: nextMaintenances,
+      });
+    }
+
+    toast.success("Manutenção excluída.");
+    setDeleteMaintenanceTarget(null);
+    setDeletingMaintenance(false);
+    setOpenRowId(null);
+  }, [deleteMaintenanceTarget, refuels, vehicle, vehicleId]);
+
   const handleDeleteVehicle = useCallback(async () => {
     if (!vehicle) return;
     setDeletingVehicle(true);
@@ -257,6 +346,19 @@ export default function VehicleDetailPage() {
     router.replace("/dashboard");
   }, [vehicle, vehicleId, router]);
 
+  const currentOdometer = useMemo(() => {
+    const fromRefuels = refuels.length > 0 ? Number(refuels[0].odometer) : 0;
+    const fromMaint =
+      maintenances.length > 0 ? Number(maintenances[0].odometer) : 0;
+    const best = Math.max(fromRefuels, fromMaint);
+    return best > 0 ? best : null;
+  }, [refuels, maintenances]);
+
+  const pendingAlerts = useMemo(
+    () => getPendingAlerts(maintenances, currentOdometer, getBrasiliaToday()),
+    [maintenances, currentOdometer]
+  );
+
   if (loading || !vehicle) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -273,10 +375,8 @@ export default function VehicleDetailPage() {
       ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
       : null;
 
-  const monthStart = getBrasiliaMonthStart();
-  const monthSpending = refuels
-    .filter((r) => r.date >= monthStart)
-    .reduce((sum, r) => sum + Number(r.total_cost), 0);
+  const { value: avgMonthlySpending, monthsCount } =
+    getAvgMonthlySpending(refuels);
 
   const totalKm =
     refuels.length >= 2
@@ -354,11 +454,17 @@ export default function VehicleDetailPage() {
             <CardContent className="text-center">
               <Banknote className="size-4 text-secondary mx-auto mb-1" />
               <p className="text-lg font-bold tabular-nums">
-                {monthSpending > 0
-                  ? `R$ ${monthSpending.toFixed(0)}`
-                  : "—"}
+                {avgMonthlySpending > 0 ? formatBRL(avgMonthlySpending) : "—"}
               </p>
-              <p className="text-[11px] text-muted-foreground">gasto no mês</p>
+              <p className="text-[11px] text-muted-foreground inline-flex items-center gap-1">
+                média mensal
+                <InfoPopover>
+                  Considera apenas os meses em que houve abastecimento
+                  registrado ({monthsCount}{" "}
+                  {monthsCount === 1 ? "mês" : "meses"} no histórico). Meses sem
+                  registro não entram no cálculo.
+                </InfoPopover>
+              </p>
             </CardContent>
           </Card>
           <Card size="sm">
@@ -375,68 +481,119 @@ export default function VehicleDetailPage() {
         </div>
       )}
 
-      {/* Usage counter + Refuel CTA */}
-      <div className="mb-6 space-y-3">
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <span>Registros usados</span>
-          <span className="tabular-nums font-medium">
-            {isUnlimited(refuelLimit)
-              ? `${refuels.length} registros`
-              : `${refuels.length} de ${refuelLimit}`}
-          </span>
-        </div>
-        {!isUnlimited(refuelLimit) && (
-          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${
-                refuels.length >= refuelLimit
-                  ? "bg-destructive"
-                  : "bg-secondary"
+      {/* Maintenance alert card */}
+      <MaintenanceAlertCard alerts={pendingAlerts} />
+
+      {/* Segmented control */}
+      <div
+        role="tablist"
+        aria-label="Seções do veículo"
+        className="mb-5 inline-flex w-full items-center rounded-xl bg-zinc-100 p-0.5"
+      >
+        {(
+          [
+            { id: "refuels", label: "Abastecimentos" },
+            { id: "maintenance", label: "Manutenções" },
+          ] as const
+        ).map((tab) => {
+          const isSelected = activeTab === tab.id;
+          const showBadge =
+            tab.id === "maintenance" && pendingAlerts.length > 0;
+          const hasOverdue = pendingAlerts.some((a) => a.status === "overdue");
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
+                isSelected
+                  ? "bg-white text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
-              style={{
-                width: `${Math.min((refuels.length / refuelLimit) * 100, 100)}%`,
-              }}
-            />
-          </div>
-        )}
-        <Button
-          variant="secondary"
-          className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
-          render={<Link href={`/vehicles/${vehicleId}/refuel/new`} />}
-        >
-          <Plus className="size-4 mr-2" />
-          Novo abastecimento
-        </Button>
+            >
+              {tab.label}
+              {showBadge && (
+                <span
+                  className={`ml-1.5 inline-flex items-center justify-center rounded-full text-[10px] font-semibold px-1.5 min-w-4 h-4 tabular-nums ${
+                    hasOverdue
+                      ? "bg-destructive text-white"
+                      : "bg-secondary text-secondary-foreground"
+                  }`}
+                >
+                  {pendingAlerts.length}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      {/* Refuel History */}
-      <div>
-        <h2 className="text-base font-semibold mb-3">
-          Abastecimentos
-          {refuels.length > 0 && (
-            <span className="text-muted-foreground font-normal text-sm ml-2">
-              ({refuels.length})
-            </span>
-          )}
-        </h2>
-
-        {refuels.length === 0 ? (
-          <Card>
-            <CardContent>
-              <div className="flex flex-col items-center py-6 text-center">
-                <div className="rounded-full bg-muted p-3 mb-3">
-                  <Fuel className="size-5 text-muted-foreground" />
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  Nenhum abastecimento registrado ainda.
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Registre seu primeiro abastecimento para começar a acompanhar o consumo.
-                </p>
+      {activeTab === "refuels" && (
+        <>
+          {/* Usage counter + Refuel CTA */}
+          <div className="mb-6 space-y-3">
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Registros usados</span>
+              <span className="tabular-nums font-medium">
+                {isUnlimited(refuelLimit)
+                  ? `${refuels.length} registros`
+                  : `${refuels.length} de ${refuelLimit}`}
+              </span>
+            </div>
+            {!isUnlimited(refuelLimit) && (
+              <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    refuels.length >= refuelLimit
+                      ? "bg-destructive"
+                      : "bg-secondary"
+                  }`}
+                  style={{
+                    width: `${Math.min((refuels.length / refuelLimit) * 100, 100)}%`,
+                  }}
+                />
               </div>
-            </CardContent>
-          </Card>
-        ) : (
+            )}
+            <Button
+              variant="secondary"
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+              render={<Link href={`/vehicles/${vehicleId}/refuel/new`} />}
+            >
+              <Plus className="size-4 mr-2" />
+              Novo abastecimento
+            </Button>
+          </div>
+
+          {/* Refuel History */}
+          <div>
+            <h2 className="text-base font-semibold mb-3">
+              Abastecimentos
+              {refuels.length > 0 && (
+                <span className="text-muted-foreground font-normal text-sm ml-2">
+                  ({refuels.length})
+                </span>
+              )}
+            </h2>
+
+            {refuels.length === 0 ? (
+              <Card>
+                <CardContent>
+                  <div className="flex flex-col items-center py-6 text-center">
+                    <div className="rounded-full bg-muted p-3 mb-3">
+                      <Fuel className="size-5 text-muted-foreground" />
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Nenhum abastecimento registrado ainda.
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Registre seu primeiro abastecimento para começar a acompanhar o consumo.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
           <div className="space-y-2">
             <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
               Toque para ver detalhes · arraste ← para editar
@@ -493,7 +650,7 @@ export default function VehicleDetailPage() {
                             </p>
                             <span className="text-muted-foreground">·</span>
                             <p className="text-sm text-muted-foreground tabular-nums">
-                              R$ {Number(refuel.total_cost).toFixed(2)}
+                              {formatBRL(refuel.total_cost)}
                             </p>
                           </div>
                           <p className="text-xs text-muted-foreground">
@@ -545,7 +702,196 @@ export default function VehicleDetailPage() {
             ))}
           </div>
         )}
-      </div>
+          </div>
+        </>
+      )}
+
+      {activeTab === "maintenance" && (
+        <>
+          {/* Usage counter + Maintenance CTA */}
+          <div className="mb-6 space-y-3">
+            {maintenanceLimit > 0 ? (
+              <>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>Registros usados</span>
+                  <span className="tabular-nums font-medium">
+                    {isUnlimited(maintenanceLimit)
+                      ? `${maintenances.length} registros`
+                      : `${maintenances.length} de ${maintenanceLimit}`}
+                  </span>
+                </div>
+                {!isUnlimited(maintenanceLimit) && (
+                  <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        maintenances.length >= maintenanceLimit
+                          ? "bg-destructive"
+                          : "bg-primary"
+                      }`}
+                      style={{
+                        width: `${Math.min((maintenances.length / maintenanceLimit) * 100, 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="rounded-xl border border-dashed border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                Registro de manutenções está disponível nos planos pagos.
+              </div>
+            )}
+            <Button
+              variant="outline"
+              className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
+              render={<Link href={`/vehicles/${vehicleId}/maintenance/new`} />}
+            >
+              <Plus className="size-4 mr-2" />
+              Nova manutenção
+            </Button>
+          </div>
+
+          {/* Maintenance History */}
+          <div>
+            <h2 className="text-base font-semibold mb-3">
+              Manutenções
+              {maintenances.length > 0 && (
+                <span className="text-muted-foreground font-normal text-sm ml-2">
+                  ({maintenances.length})
+                </span>
+              )}
+            </h2>
+
+            {maintenances.length === 0 ? (
+              <Card>
+                <CardContent>
+                  <div className="flex flex-col items-center py-6 text-center">
+                    <div className="rounded-full bg-muted p-3 mb-3">
+                      <Wrench className="size-5 text-muted-foreground" />
+                    </div>
+                    <p className="text-sm text-muted-foreground">
+                      Nenhuma manutenção registrada ainda.
+                    </p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Anote trocas de óleo, pneus e revisões para ter o histórico completo do veículo.
+                    </p>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
+                  Toque para ver detalhes · arraste ← para editar
+                </p>
+                <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
+                  Clique em um item para ver os detalhes
+                </p>
+                {maintenances.map((maintenance) => {
+                  const Icon =
+                    maintenance.types.length === 1
+                      ? MAINTENANCE_TYPE_ICONS[maintenance.types[0]]
+                      : Wrench;
+                  const typesLabel = maintenance.types
+                    .map((t) => MAINTENANCE_TYPE_LABELS[t])
+                    .join(" + ");
+                  return (
+                    <SwipeableRow
+                      key={maintenance.id}
+                      ref={(handle) => {
+                        if (handle) maintenanceRowRefs.current.set(maintenance.id, handle);
+                        else maintenanceRowRefs.current.delete(maintenance.id);
+                      }}
+                      onOpen={() => handleOpenRow(maintenance.id)}
+                      onClose={() =>
+                        setOpenRowId((prev) =>
+                          prev === maintenance.id ? null : prev
+                        )
+                      }
+                      onSwipeRight={() => setDetailMaintenanceTarget(maintenance)}
+                      actions={
+                        <>
+                          <Link
+                            href={`/vehicles/${vehicleId}/maintenance/${maintenance.id}/edit`}
+                            className="flex flex-1 flex-col items-center justify-center gap-1 bg-secondary text-secondary-foreground"
+                          >
+                            <Pencil className="size-4" />
+                            <span className="text-[10px] font-medium">Editar</span>
+                          </Link>
+                          <button
+                            onClick={() => setDeleteMaintenanceTarget(maintenance)}
+                            className="flex flex-1 flex-col items-center justify-center gap-1 bg-destructive text-white"
+                          >
+                            <Trash2 className="size-4" />
+                            <span className="text-[10px] font-medium">Excluir</span>
+                          </button>
+                        </>
+                      }
+                    >
+                      <Card
+                        size="sm"
+                        className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
+                        onClick={() => {
+                          if (openRowId) return;
+                          setDetailMaintenanceTarget(maintenance);
+                        }}
+                      >
+                        <CardContent>
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <div className="rounded-lg bg-muted p-2 shrink-0">
+                                <Icon className="size-4 text-muted-foreground" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium truncate">
+                                  {typesLabel}
+                                </p>
+                                <p className="text-xs text-muted-foreground truncate">
+                                  {formatDateBR(maintenance.date)} ·{" "}
+                                  <span className="tabular-nums">
+                                    {Number(maintenance.odometer).toLocaleString("pt-BR")} km
+                                  </span>
+                                  {maintenance.shop && (
+                                    <> · {maintenance.shop}</>
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                                <Link
+                                  href={`/vehicles/${vehicleId}/maintenance/${maintenance.id}/edit`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="rounded-lg p-1.5 text-muted-foreground hover:text-secondary hover:bg-secondary/10 transition-colors"
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Link>
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeleteMaintenanceTarget(maintenance);
+                                  }}
+                                  className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              </div>
+                              <div className="text-right">
+                                <p className="text-sm font-semibold tabular-nums">
+                                  {formatBRL(maintenance.total_cost)}
+                                </p>
+                              </div>
+                              <ChevronRight className="size-4 text-muted-foreground/40 -mr-1" />
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </SwipeableRow>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       {/* Delete vehicle confirmation dialog */}
       <Dialog
@@ -673,7 +1019,7 @@ export default function VehicleDetailPage() {
               <div>
                 <p className="text-xs text-muted-foreground">Valor total</p>
                 <p className="font-medium tabular-nums">
-                  R$ {Number(detailTarget.total_cost).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                  {formatBRL(detailTarget.total_cost)}
                 </p>
               </div>
 
@@ -681,7 +1027,7 @@ export default function VehicleDetailPage() {
                 <p className="text-xs text-muted-foreground">Preço por litro</p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.price_per_liter !== null
-                    ? `R$ ${Number(detailTarget.price_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+                    ? formatBRL(detailTarget.price_per_liter)
                     : "—"}
                 </p>
               </div>
@@ -735,6 +1081,160 @@ export default function VehicleDetailPage() {
                 if (detailTarget) {
                   setDeleteTarget(detailTarget);
                   setDetailTarget(null);
+                }
+              }}
+            >
+              <Trash2 className="size-3.5 mr-1.5" />
+              Excluir
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete maintenance confirmation dialog */}
+      <Dialog
+        open={deleteMaintenanceTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteMaintenanceTarget(null);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Excluir manutenção?</DialogTitle>
+            <DialogDescription>
+              Tem certeza que deseja excluir{" "}
+              {deleteMaintenanceTarget && deleteMaintenanceTarget.types.length === 1
+                ? MAINTENANCE_TYPE_LABELS[deleteMaintenanceTarget.types[0]].toLowerCase()
+                : "esta manutenção"}{" "}
+              de{" "}
+              {deleteMaintenanceTarget
+                ? formatDateBR(deleteMaintenanceTarget.date)
+                : ""}
+              ? Esta ação não pode ser desfeita.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="destructive"
+              onClick={handleDeleteMaintenance}
+              disabled={deletingMaintenance}
+              className="active:scale-[0.98] transition-all"
+            >
+              {deletingMaintenance ? "Excluindo..." : "Excluir"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteMaintenanceTarget(null)}
+              disabled={deletingMaintenance}
+            >
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Maintenance detail dialog */}
+      <Dialog
+        open={detailMaintenanceTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailMaintenanceTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {detailMaintenanceTarget
+                ? detailMaintenanceTarget.types
+                    .map((t) => MAINTENANCE_TYPE_LABELS[t])
+                    .join(" + ")
+                : "Detalhes da manutenção"}
+            </DialogTitle>
+            <DialogDescription>
+              {detailMaintenanceTarget
+                ? formatDateBR(detailMaintenanceTarget.date)
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+
+          {detailMaintenanceTarget && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <p className="text-xs text-muted-foreground">Odômetro</p>
+                <p className="font-medium tabular-nums">
+                  {Number(detailMaintenanceTarget.odometer).toLocaleString("pt-BR")} km
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-muted-foreground">Valor</p>
+                <p className="font-medium tabular-nums">
+                  {formatBRL(detailMaintenanceTarget.total_cost)}
+                </p>
+              </div>
+
+              {detailMaintenanceTarget.shop && (
+                <div className="col-span-2">
+                  <p className="text-xs text-muted-foreground">Oficina</p>
+                  <p className="font-medium flex items-center gap-1.5">
+                    <Store className="size-3.5 text-muted-foreground" />
+                    {detailMaintenanceTarget.shop}
+                  </p>
+                </div>
+              )}
+
+              {detailMaintenanceTarget.reminders &&
+                (["oil_change", "general_inspection"] as const).map((rt) => {
+                  const r = detailMaintenanceTarget.reminders?.[rt];
+                  if (!r || (r.odometer == null && r.date == null)) return null;
+                  return (
+                    <div key={rt} className="col-span-2">
+                      <p className="text-xs text-muted-foreground">
+                        {REMINDER_LABELS[rt]}
+                      </p>
+                      <p className="font-medium tabular-nums">
+                        {r.odometer != null
+                          ? `${Number(r.odometer).toLocaleString("pt-BR")} km`
+                          : ""}
+                        {r.odometer != null && r.date ? " · " : ""}
+                        {r.date ? formatDateBR(r.date) : ""}
+                      </p>
+                    </div>
+                  );
+                })}
+
+              {detailMaintenanceTarget.notes && (
+                <div className="col-span-2">
+                  <p className="text-xs text-muted-foreground">Observações</p>
+                  <p className="font-medium">{detailMaintenanceTarget.notes}</p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="flex-row gap-2 sm:flex-row">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                if (detailMaintenanceTarget) {
+                  router.push(
+                    `/vehicles/${vehicleId}/maintenance/${detailMaintenanceTarget.id}/edit`
+                  );
+                }
+              }}
+            >
+              <Pencil className="size-3.5 mr-1.5" />
+              Editar
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              className="flex-1"
+              onClick={() => {
+                if (detailMaintenanceTarget) {
+                  setDeleteMaintenanceTarget(detailMaintenanceTarget);
+                  setDetailMaintenanceTarget(null);
                 }
               }}
             >

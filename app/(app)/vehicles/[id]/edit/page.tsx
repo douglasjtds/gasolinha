@@ -369,7 +369,7 @@ export default function EditVehiclePage() {
                     </label>
                     {isLocked && (
                       <p className="text-[11px] text-muted-foreground mt-1 ml-7">
-                        Não é possível remover — já existem abastecimentos
+                        Não é possível remover, já existem abastecimentos
                         deste tipo.
                       </p>
                     )}

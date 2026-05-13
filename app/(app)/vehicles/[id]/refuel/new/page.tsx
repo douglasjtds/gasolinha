@@ -19,6 +19,7 @@ import {
   type Plan,
 } from "@/lib/plans";
 import { getBrasiliaToday } from "@/lib/date";
+import { formatBRL } from "@/lib/currency";
 
 type Vehicle = {
   id: string;
@@ -281,7 +282,13 @@ export default function NewRefuelPage() {
     });
 
     if (insertError) {
-      setError("Erro ao registrar abastecimento. Tente novamente.");
+      if (insertError.message?.includes("refuel_limit_reached")) {
+        setError(
+          `Limite de abastecimentos atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
+        );
+      } else {
+        setError("Erro ao registrar abastecimento. Tente novamente.");
+      }
       setLoading(false);
       return;
     }
@@ -584,7 +591,7 @@ export default function NewRefuelPage() {
                 {previewPricePerLiter !== null && (
                   <div>
                     <p className="text-base font-bold tabular-nums">
-                      R$ {previewPricePerLiter.toFixed(2)}
+                      {formatBRL(previewPricePerLiter)}
                     </p>
                     <p className="text-[10px] text-muted-foreground">por litro</p>
                   </div>

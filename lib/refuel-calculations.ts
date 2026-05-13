@@ -74,3 +74,12 @@ export function getRecalculationAfterDelete(
     updates: { km_driven: kmDriven, km_per_liter: kmPerLiter },
   };
 }
+
+export function getAvgMonthlySpending(
+  refuels: Array<{ date: string; total_cost: number | string }>
+): { value: number; monthsCount: number } {
+  if (refuels.length === 0) return { value: 0, monthsCount: 0 };
+  const months = new Set(refuels.map((r) => r.date.slice(0, 7)));
+  const total = refuels.reduce((sum, r) => sum + Number(r.total_cost), 0);
+  return { value: total / months.size, monthsCount: months.size };
+}
