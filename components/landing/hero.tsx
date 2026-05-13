@@ -21,7 +21,7 @@ export function Hero() {
             Saiba exatamente quanto seu carro gasta
           </h1>
           <p className="mt-4 max-w-lg text-lg text-muted-foreground">
-            Abastecimentos <span className="font-semibold text-foreground">e</span> manutenções — todo o histórico
+            Abastecimentos e manutenções — todo o histórico
             do seu carro num só app. Consumo km/L calculado sozinho; sem planilha,
             sem conta de cabeça.
           </p>
