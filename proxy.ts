@@ -14,7 +14,8 @@ export const config = {
      * - favicon.ico (favicon file)
      * - icons/ (PWA icons)
      * - sw.js (service worker)
+     * - monitoring (Sentry tunnel route)
      */
-    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
