@@ -27,7 +27,7 @@ export function EnvironmentBadge() {
       <span>
         <strong>Ambiente de testes ({env})</strong> — pode haver erros ou
         inconsistências de dados. Use a versão de produção em
-        www.gasolinha.com.br
+        www.gasolinha.com.br (ainda não foi disponibilizada 100%. Aguardem novidades!)
       </span>
     </div>
   );
