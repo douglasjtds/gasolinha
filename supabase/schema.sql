@@ -13,8 +13,17 @@ CREATE TABLE profiles (
 
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Users manage own profile"
-  ON profiles FOR ALL
+-- Cliente só lê e atualiza a própria linha. A criação do profile é feita pelo
+-- trigger handle_new_user (SECURITY DEFINER, ignora RLS) e a exclusão só vem do
+-- cascade de auth.users — por isso não há policy de INSERT/DELETE para o cliente.
+-- Isso, somado ao trigger protect_profile_plan abaixo, impede o vetor de
+-- escalonamento DELETE+INSERT da coluna plan.
+CREATE POLICY "profiles_select_own"
+  ON profiles FOR SELECT
+  USING (auth.uid() = id);
+
+CREATE POLICY "profiles_update_own"
+  ON profiles FOR UPDATE
   USING (auth.uid() = id)
   WITH CHECK (auth.uid() = id);
 
@@ -34,6 +43,42 @@ $$;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- Protege a coluna plan contra escrita pelo cliente (billing guard).
+-- Sem granularidade de coluna na RLS, sem este trigger qualquer usuário logado se
+-- autopromove a 'enterprise' via DevTools, neutralizando os triggers de limite de
+-- refuels/maintenances (seção 7). Cobre INSERT e UPDATE: no INSERT o baseline
+-- permitido para o cliente é 'free', fechando o vetor DELETE+INSERT (sem ele, um
+-- usuário deletava a própria linha e reinseria com plan='enterprise'). Mudanças de
+-- plano só podem vir do service role ou de conexão admin direta; nunca do contexto
+-- cliente (authenticated/anon).
+CREATE OR REPLACE FUNCTION public.protect_profile_plan()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  jwt_role TEXT;
+  prev_plan TEXT;
+BEGIN
+  -- Em INSERT não há OLD; o baseline permitido para o cliente é 'free'.
+  prev_plan := CASE WHEN TG_OP = 'UPDATE' THEN OLD.plan ELSE 'free' END;
+
+  IF NEW.plan IS DISTINCT FROM prev_plan THEN
+    jwt_role := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+    IF jwt_role IN ('authenticated', 'anon') THEN
+      RAISE EXCEPTION 'plan_change_not_allowed_from_client'
+        USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS protect_profile_plan ON profiles;
+CREATE TRIGGER protect_profile_plan
+  BEFORE INSERT OR UPDATE ON profiles
+  FOR EACH ROW EXECUTE FUNCTION public.protect_profile_plan();
 
 -- ============================================================
 -- 2. Vehicles
@@ -178,7 +223,8 @@ CREATE TRIGGER enforce_vehicle_ownership_on_maintenances
 -- mas o banco é a fonte da verdade — impede bypass via DevTools/state edit.
 --
 -- IMPORTANTE: estes limites espelham lib/plans.ts. Mantenha os dois sincronizados.
--- free=0/5 (manut./refuel), basic=3/100, pro=ilimitado, enterprise=ilimitado.
+-- veículos: free=1, basic=2, pro=4, enterprise=ilimitado.
+-- refuel/manut. por veículo: free=5/0, basic=100/3, pro=ilimitado, enterprise=ilimitado.
 --
 -- Usamos duas functions separadas (em vez de uma com TG_TABLE_NAME) porque
 -- cada limite vem de um campo distinto do plano e SQL dinâmico para count()
@@ -269,3 +315,58 @@ $$;
 CREATE TRIGGER enforce_refuel_limit
   BEFORE INSERT ON refuels
   FOR EACH ROW EXECUTE FUNCTION public.check_refuel_limit();
+
+-- Limite de veículos por plano.
+-- Diferente de refuels/maintenances, vehicles tem is_active e o cliente conta só
+-- ativos. Por isso guardamos INSERT E UPDATE (fecha o bypass "desativa atual ->
+-- insere novo -> reativa antigo") e excluímos a própria linha da contagem para
+-- não barrar edições de um veículo já existente.
+CREATE OR REPLACE FUNCTION public.check_vehicle_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  user_plan TEXT;
+  plan_limit INT;
+  current_count INT;
+BEGIN
+  -- Veículo inativo não conta contra o limite.
+  IF NOT NEW.is_active THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT plan INTO user_plan
+  FROM public.profiles
+  WHERE id = NEW.user_id;
+
+  plan_limit := CASE user_plan
+    WHEN 'free'       THEN 1
+    WHEN 'basic'      THEN 2
+    WHEN 'pro'        THEN 4
+    WHEN 'enterprise' THEN -1   -- unlimited
+    ELSE 1                      -- desconhecido = mais restritivo
+  END;
+
+  IF plan_limit < 0 THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT count(*) INTO current_count
+  FROM public.vehicles
+  WHERE user_id = NEW.user_id
+    AND is_active = true
+    AND id <> NEW.id;   -- exclui a própria linha (edições/UPDATE)
+
+  IF current_count >= plan_limit THEN
+    RAISE EXCEPTION 'vehicle_limit_reached'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER enforce_vehicle_limit
+  BEFORE INSERT OR UPDATE ON vehicles
+  FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_limit();

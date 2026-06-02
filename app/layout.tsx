@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { EnvironmentBadge } from "@/components/environment-badge";
+import { GoogleAnalytics } from "@/components/google-analytics";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
@@ -42,9 +44,11 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className={`${inter.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col font-sans">
+        <EnvironmentBadge />
         {children}
         <Toaster position="bottom-center" />
         <ServiceWorkerRegister />
+        <GoogleAnalytics />
       </body>
     </html>
   );
