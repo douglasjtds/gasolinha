@@ -17,8 +17,9 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { InstallPromptBanner } from "@/components/install-prompt-banner";
 import { PlanStatusCard } from "@/components/plan-status-card";
+import { RenewalBanner } from "@/components/renewal-banner";
 import { readCache, writeCache } from "@/lib/offline-cache";
-import { PLANS, isPlan, type Plan } from "@/lib/plans";
+import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import { getAvgMonthlySpending } from "@/lib/refuel-calculations";
 import { InfoPopover } from "@/components/info-popover";
 import {
@@ -129,7 +130,7 @@ export default function DashboardPage() {
           .eq("user_id", user.id)
           .eq("is_active", true)
           .order("created_at", { ascending: false }),
-        supabase.from("profiles").select("plan").eq("id", user.id).single(),
+        supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
       ]);
 
       if (vehiclesRes.error) {
@@ -140,7 +141,12 @@ export default function DashboardPage() {
       const fresh = (vehiclesRes.data as Vehicle[]) || [];
       setVehicles(fresh);
       writeCache(cacheKey, fresh);
-      if (isPlan(profileRes.data?.plan)) setPlan(profileRes.data!.plan);
+      setPlan(
+        getEffectivePlan(
+          profileRes.data?.plan,
+          profileRes.data?.plan_expires_at
+        )
+      );
       setLoading(false);
     }
     fetchData();
@@ -196,6 +202,8 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <InstallPromptBanner vehicleCount={vehicles.length} />
+
+      <RenewalBanner />
 
       <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
 

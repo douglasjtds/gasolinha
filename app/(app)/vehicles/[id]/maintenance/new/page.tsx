@@ -5,13 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { UpsellScreen } from "@/components/upsell-screen";
 import { MaintenanceForm } from "@/components/maintenance-form";
-import {
-  PLANS,
-  isPlan,
-  isUnlimited,
-  nextPlan,
-  type Plan,
-} from "@/lib/plans";
+import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import type { ParsedMaintenance } from "@/lib/maintenance";
 
 type Vehicle = {
@@ -57,7 +51,7 @@ export default function NewMaintenancePage() {
             .eq("vehicle_id", vehicleId),
           supabase
             .from("profiles")
-            .select("plan")
+            .select("plan, plan_expires_at")
             .eq("id", user.id)
             .single(),
           supabase
@@ -82,9 +76,10 @@ export default function NewMaintenancePage() {
       setVehicle(vehicleRes.data);
 
       const count = countRes.count ?? 0;
-      const userPlan: Plan = isPlan(profileRes.data?.plan)
-        ? profileRes.data!.plan
-        : "free";
+      const userPlan: Plan = getEffectivePlan(
+        profileRes.data?.plan,
+        profileRes.data?.plan_expires_at
+      );
       setMaintenanceCount(count);
       setPlan(userPlan);
 

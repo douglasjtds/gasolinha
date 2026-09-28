@@ -2,12 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { PLANS, PLAN_ORDER, PUBLIC_PLANS, type Plan } from "@/lib/plans";
+import {
+  PLANS,
+  PLAN_ORDER,
+  PUBLIC_PLANS,
+  isPayablePlan,
+  type Plan,
+} from "@/lib/plans";
+import { BILLING_ENABLED } from "@/lib/billing-enabled";
 
 type PricingCardsProps = {
   /** When provided, renders the logged-in variant with current plan highlighted. */
@@ -15,10 +23,21 @@ type PricingCardsProps = {
 };
 
 export function PricingCards({ currentPlan }: PricingCardsProps) {
+  const router = useRouter();
   const [interestPlan, setInterestPlan] = useState<Plan | null>(null);
   const [submittedPlans, setSubmittedPlans] = useState<Set<Plan>>(new Set());
 
   const currentIndex = currentPlan ? PLAN_ORDER.indexOf(currentPlan) : -1;
+
+  // Com billing ligado, o upgrade leva ao pagamento. Desligado, cai no fluxo
+  // antigo de registrar interesse — ver lib/billing-enabled.ts.
+  const handleUpgrade = (targetPlan: Plan) => {
+    if (BILLING_ENABLED && isPayablePlan(targetPlan)) {
+      router.push(`/assinatura?plano=${targetPlan}`);
+      return;
+    }
+    void handleInterest(targetPlan);
+  };
 
   const handleInterest = async (targetPlan: Plan) => {
     setInterestPlan(targetPlan);
@@ -139,7 +158,7 @@ export function PricingCards({ currentPlan }: PricingCardsProps) {
                 <Button className="w-full" variant="outline" disabled>
                   Plano inferior
                 </Button>
-              ) : alreadySubmitted ? (
+              ) : alreadySubmitted && !BILLING_ENABLED ? (
                 <Button className="w-full" variant="outline" disabled>
                   <Check className="size-4 mr-1" />
                   Interesse registrado
@@ -148,10 +167,14 @@ export function PricingCards({ currentPlan }: PricingCardsProps) {
                 <Button
                   className="w-full"
                   variant={isUpgrade ? "default" : "outline"}
-                  onClick={() => handleInterest(planId)}
+                  onClick={() => handleUpgrade(planId)}
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? "Registrando..." : "Fazer upgrade"}
+                  {isSubmitting
+                    ? "Registrando..."
+                    : BILLING_ENABLED
+                      ? "Assinar"
+                      : "Fazer upgrade"}
                 </Button>
               )}
             </div>

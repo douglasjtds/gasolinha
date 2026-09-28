@@ -6,8 +6,24 @@ import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
 import { PricingCards } from "@/components/pricing-cards";
 import { EnterpriseBanner } from "@/components/enterprise-banner";
-import { PLANS, isUnlimited, isPlan, type Plan } from "@/lib/plans";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
+import { PLANS, isUnlimited, getEffectivePlan, type Plan } from "@/lib/plans";
+import { BILLING_ENABLED } from "@/lib/billing-enabled";
 import { Crown, User } from "lucide-react";
+
+type SubscriptionInfo = {
+  status: "pending" | "active" | "past_due" | "canceled";
+  currentPeriodEnd: string | null;
+};
+
+function formatDate(value: string) {
+  return new Date(value).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
 
 type VehicleUsage = {
   id: string;
@@ -21,12 +37,40 @@ type AccountData = {
   email: string;
   plan: Plan;
   vehicles: VehicleUsage[];
+  subscription: SubscriptionInfo | null;
 };
 
 export default function AccountPage() {
   const router = useRouter();
   const [data, setData] = useState<AccountData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [canceling, setCanceling] = useState(false);
+
+  const handleCancel = async () => {
+    setCanceling(true);
+    try {
+      const response = await fetch("/api/billing/cancel", { method: "POST" });
+      if (!response.ok) throw new Error("cancel failed");
+      const body = await response.json();
+      setData((prev) =>
+        prev && prev.subscription
+          ? {
+              ...prev,
+              subscription: { ...prev.subscription, status: "canceled" },
+            }
+          : prev
+      );
+      toast.success(
+        body.accessUntil
+          ? `Assinatura cancelada. Seu acesso continua até ${formatDate(body.accessUntil)}.`
+          : "Assinatura cancelada."
+      );
+    } catch {
+      toast.error("Não foi possível cancelar. Tente novamente.");
+    } finally {
+      setCanceling(false);
+    }
+  };
 
   useEffect(() => {
     async function fetchData() {
@@ -39,10 +83,10 @@ export default function AccountPage() {
         return;
       }
 
-      const [profileRes, vehiclesRes] = await Promise.all([
+      const [profileRes, vehiclesRes, subscriptionRes] = await Promise.all([
         supabase
           .from("profiles")
-          .select("name, plan")
+          .select("name, plan, plan_expires_at")
           .eq("id", user.id)
           .single(),
         supabase
@@ -51,11 +95,20 @@ export default function AccountPage() {
           .eq("user_id", user.id)
           .eq("is_active", true)
           .order("created_at", { ascending: true }),
+        supabase
+          .from("subscriptions")
+          .select("status, current_period_end")
+          .eq("user_id", user.id)
+          .maybeSingle(),
       ]);
 
-      const plan: Plan = isPlan(profileRes.data?.plan)
-        ? profileRes.data!.plan
-        : "free";
+      // Plano efetivo, não profiles.plan cru: uma assinatura vencida ainda tem
+      // plan='pro' na linha, mas os triggers já aplicam free. A tela precisa
+      // mostrar o que vale de verdade.
+      const plan: Plan = getEffectivePlan(
+        profileRes.data?.plan,
+        profileRes.data?.plan_expires_at
+      );
 
       const vehicles: VehicleUsage[] = (vehiclesRes.data ?? []).map(
         (v: {
@@ -76,6 +129,12 @@ export default function AccountPage() {
         email: user.email || "",
         plan,
         vehicles,
+        subscription: subscriptionRes.data
+          ? {
+              status: subscriptionRes.data.status,
+              currentPeriodEnd: subscriptionRes.data.current_period_end,
+            }
+          : null,
       });
       setLoading(false);
     }
@@ -127,6 +186,29 @@ export default function AccountPage() {
             <Badge className="text-[10px] uppercase">{config.name}</Badge>
           </div>
 
+          {BILLING_ENABLED && data.subscription?.currentPeriodEnd && (
+            <div className="mb-4 rounded-xl border border-border bg-muted/30 p-3 text-sm">
+              {data.subscription.status === "canceled" ? (
+                <p className="text-muted-foreground">
+                  Assinatura cancelada. Seu acesso ao plano {config.name}{" "}
+                  continua até{" "}
+                  <span className="font-medium text-foreground">
+                    {formatDate(data.subscription.currentPeriodEnd)}
+                  </span>
+                  .
+                </p>
+              ) : (
+                <p className="text-muted-foreground">
+                  Renova em{" "}
+                  <span className="font-medium text-foreground">
+                    {formatDate(data.subscription.currentPeriodEnd)}
+                  </span>
+                  . O Pix não é automático — avisamos aqui quando chegar a hora.
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="text-muted-foreground">Veículos</span>
@@ -166,6 +248,28 @@ export default function AccountPage() {
               </div>
             )}
           </div>
+
+          {BILLING_ENABLED && data.plan !== "free" && (
+            <div className="mt-5 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={() => router.push(`/assinatura?plano=${data.plan}`)}
+              >
+                Renovar agora
+              </Button>
+              {data.subscription?.status !== "canceled" && (
+                <Button
+                  variant="ghost"
+                  className="flex-1 text-muted-foreground"
+                  onClick={handleCancel}
+                  disabled={canceling}
+                >
+                  {canceling ? "Cancelando..." : "Cancelar assinatura"}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

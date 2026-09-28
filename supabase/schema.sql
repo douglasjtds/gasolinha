@@ -8,6 +8,9 @@ CREATE TABLE profiles (
   id UUID PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
   name TEXT,
   plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'basic', 'pro', 'enterprise')),
+  -- NULL = sem expiração (free, ou enterprise concedido na mão).
+  -- Contas pagas guardam aqui o fim do período corrente. Ver effective_plan().
+  plan_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -79,6 +82,31 @@ DROP TRIGGER IF EXISTS protect_profile_plan ON profiles;
 CREATE TRIGGER protect_profile_plan
   BEFORE INSERT OR UPDATE ON profiles
   FOR EACH ROW EXECUTE FUNCTION public.protect_profile_plan();
+
+-- Plano efetivo: o que o usuário realmente pode usar agora.
+--
+-- Esta é a peça que entrega "cancelou mas usa até o fim do mês": o cancelamento
+-- só marca a assinatura, não mexe em plan nem em plan_expires_at. O acesso corre
+-- até a data e então esta função passa a devolver 'free' sozinha — sem job,
+-- sem cron, sem reconciliação.
+--
+-- Os triggers de limite (§7) consultam ela, nunca profiles.plan direto.
+-- STABLE (não IMMUTABLE) porque depende de now().
+CREATE OR REPLACE FUNCTION public.effective_plan(p_user_id UUID)
+RETURNS TEXT
+LANGUAGE sql
+STABLE
+SECURITY DEFINER SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN p.plan = 'free' THEN 'free'
+    WHEN p.plan_expires_at IS NULL THEN p.plan
+    WHEN p.plan_expires_at > now() THEN p.plan
+    ELSE 'free'
+  END
+  FROM public.profiles p
+  WHERE p.id = p_user_id;
+$$;
 
 -- ============================================================
 -- 2. Vehicles
@@ -240,9 +268,7 @@ DECLARE
   plan_limit INT;
   current_count INT;
 BEGIN
-  SELECT plan INTO user_plan
-  FROM public.profiles
-  WHERE id = NEW.user_id;
+  SELECT public.effective_plan(NEW.user_id) INTO user_plan;
 
   plan_limit := CASE user_plan
     WHEN 'free'       THEN 0
@@ -283,9 +309,7 @@ DECLARE
   plan_limit INT;
   current_count INT;
 BEGIN
-  SELECT plan INTO user_plan
-  FROM public.profiles
-  WHERE id = NEW.user_id;
+  SELECT public.effective_plan(NEW.user_id) INTO user_plan;
 
   plan_limit := CASE user_plan
     WHEN 'free'       THEN 5
@@ -336,9 +360,16 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  SELECT plan INTO user_plan
-  FROM public.profiles
-  WHERE id = NEW.user_id;
+  -- Já estava ativo e continua ativo: a contagem não muda, nada a validar.
+  -- Sem isto, um usuário rebaixado (ex.: Pro com 4 veículos que volta ao free)
+  -- não consegue editar NENHUM veículo, porque a contagem dos outros já estoura
+  -- o limite novo. Reativar (false -> true) continua passando pela checagem,
+  -- então o bypass "desativa atual -> insere novo -> reativa antigo" segue fechado.
+  IF TG_OP = 'UPDATE' AND OLD.is_active AND NEW.is_active THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT public.effective_plan(NEW.user_id) INTO user_plan;
 
   plan_limit := CASE user_plan
     WHEN 'free'       THEN 1
@@ -370,3 +401,151 @@ $$;
 CREATE TRIGGER enforce_vehicle_limit
   BEFORE INSERT OR UPDATE ON vehicles
   FOR EACH ROW EXECUTE FUNCTION public.check_vehicle_limit();
+
+-- ============================================================
+-- 8. Billing (assinaturas pagas via Pix / AbacatePay)
+-- ============================================================
+-- Todo write aqui passa pelo service role, no webhook. O cliente só lê.
+-- Isso é consequência de protect_profile_plan (§1): mudança de plano vinda de
+-- JWT authenticated/anon é rejeitada de propósito.
+
+-- Uma assinatura por usuário (UNIQUE em user_id) — o upsert do webhook depende
+-- disso. Enterprise não entra: é concedido na mão, fora deste fluxo.
+--
+-- billing_cycle já nasce aqui para que o plano anual não exija migration depois.
+-- Hoje só 'monthly' é emitido.
+CREATE TABLE subscriptions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL CHECK (plan IN ('basic', 'pro')),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'active', 'past_due', 'canceled')),
+  billing_cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_cycle IN ('monthly', 'annual')),
+  current_period_start TIMESTAMPTZ,
+  current_period_end TIMESTAMPTZ,
+  canceled_at TIMESTAMPTZ,
+  abacate_customer_id TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Ledger de cobranças. abacate_id é UNIQUE porque é a chave de lookup do
+-- webhook: gravamos na criação da cobrança e o webhook encontra a linha por ele.
+-- É de propósito que a identidade venha daqui e não do metadata do AbacatePay —
+-- os webhooks de assinatura nativa deles não devolvem metadata/externalId, então
+-- não dependemos disso em nenhum momento.
+CREATE TABLE payments (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  subscription_id UUID REFERENCES subscriptions(id) ON DELETE SET NULL,
+  abacate_id TEXT NOT NULL UNIQUE,
+  plan TEXT NOT NULL CHECK (plan IN ('basic', 'pro')),
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  status TEXT NOT NULL CHECK (status IN ('pending', 'paid', 'expired', 'refunded')),
+  paid_at TIMESTAMPTZ,
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_payments_user_id ON payments(user_id);
+CREATE INDEX idx_payments_abacate_id ON payments(abacate_id);
+
+-- Idempotência de webhook. Toda retentativa do mesmo evento chega com o mesmo
+-- id (log_...), então a PK basta para descartar reentrega.
+--
+-- Atenção: reenvio manual pelo painel do AbacatePay gera um id NOVO. Essa tabela
+-- não cobre esse caso — quem cobre é a transição de status em payments
+-- (pending -> paid só acontece uma vez). As duas proteções são necessárias.
+CREATE TABLE webhook_events (
+  id TEXT PRIMARY KEY,
+  event TEXT NOT NULL,
+  payload JSONB NOT NULL,
+  processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE webhook_events ENABLE ROW LEVEL SECURITY;
+
+-- Mesmo padrão de profiles: a ausência de policy é a proteção. Sem policy de
+-- INSERT/UPDATE/DELETE, o cliente não escreve nem que queira.
+CREATE POLICY "subscriptions_select_own"
+  ON subscriptions FOR SELECT
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "payments_select_own"
+  ON payments FOR SELECT
+  USING (auth.uid() = user_id);
+
+-- webhook_events: RLS ligado e nenhuma policy = invisível para o cliente.
+
+-- Crédito de pagamento, atômico.
+--
+-- Rodada como uma transação porque é dinheiro: marcar o pagamento, estender a
+-- assinatura e promover o profile precisam acontecer juntos ou não acontecer.
+-- Em chamadas separadas do client, uma falha no meio deixaria estado parcial e
+-- a retentativa do webhook veria "já creditado" sem nunca corrigir.
+--
+-- Idempotência: o UPDATE condicionado a status='pending' é o ponto de
+-- serialização. Duas entregas simultâneas competem por ele e só uma leva.
+-- Retorna false quando não havia nada a creditar.
+CREATE OR REPLACE FUNCTION public.credit_payment(p_abacate_id TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_payment   public.payments%ROWTYPE;
+  v_period_end TIMESTAMPTZ;
+  v_sub_id    UUID;
+BEGIN
+  UPDATE public.payments
+     SET status = 'paid', paid_at = now()
+   WHERE abacate_id = p_abacate_id
+     AND status = 'pending'
+  RETURNING * INTO v_payment;
+
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  -- Empilha um ciclo a partir do fim do período atual, ou de agora se já venceu.
+  -- Pagar dois QRs dá dois meses em vez de perder dinheiro.
+  SELECT id, GREATEST(COALESCE(current_period_end, now()), now())
+    INTO v_sub_id, v_period_end
+    FROM public.subscriptions
+   WHERE user_id = v_payment.user_id;
+
+  v_period_end := COALESCE(v_period_end, now()) + INTERVAL '1 month';
+
+  INSERT INTO public.subscriptions (
+    user_id, plan, status, billing_cycle,
+    current_period_start, current_period_end, canceled_at, updated_at
+  )
+  VALUES (
+    v_payment.user_id, v_payment.plan, 'active', 'monthly',
+    now(), v_period_end, NULL, now()
+  )
+  ON CONFLICT (user_id) DO UPDATE
+    SET plan                 = EXCLUDED.plan,
+        status               = 'active',
+        current_period_start = EXCLUDED.current_period_start,
+        current_period_end   = EXCLUDED.current_period_end,
+        canceled_at          = NULL,
+        updated_at           = now()
+  RETURNING id INTO v_sub_id;
+
+  UPDATE public.payments
+     SET subscription_id = v_sub_id
+   WHERE id = v_payment.id;
+
+  UPDATE public.profiles
+     SET plan = v_payment.plan,
+         plan_expires_at = v_period_end
+   WHERE id = v_payment.user_id;
+
+  RETURN true;
+END;
+$$;
+
+-- Só o service role executa. Sem isto, qualquer usuário logado chamaria a RPC.
+REVOKE ALL ON FUNCTION public.credit_payment(TEXT) FROM PUBLIC, anon, authenticated;

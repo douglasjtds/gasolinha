@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -19,8 +20,10 @@ import {
   PLANS,
   ENTERPRISE_MAILTO,
   ENTERPRISE_WHATSAPP_URL,
+  isPayablePlan,
   type Plan,
 } from "@/lib/plans";
+import { BILLING_ENABLED } from "@/lib/billing-enabled";
 
 const benefits = [
   {
@@ -57,6 +60,7 @@ export function UpsellScreen({
   currentPlan,
   targetPlan,
 }: UpsellScreenProps) {
+  const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -83,6 +87,16 @@ export function UpsellScreen({
         ? `Seu plano ${currentPlanName} não inclui registro de manutenções.`
         : `Seu plano ${currentPlanName} permite ${usageLimit} manutenções por veículo.`
       : `Seu plano ${currentPlanName} permite ${usageLimit} abastecimentos por veículo.`;
+
+  // Com billing ligado, o CTA leva ao pagamento. Desligado, registra interesse
+  // como antes — ver lib/billing-enabled.ts.
+  const handleUpgrade = () => {
+    if (BILLING_ENABLED && isPayablePlan(targetPlan)) {
+      router.push(`/assinatura?plano=${targetPlan}`);
+      return;
+    }
+    void handleInterest();
+  };
 
   const handleInterest = async () => {
     if (!targetPlan || isEnterpriseTarget) return;
@@ -239,13 +253,15 @@ export function UpsellScreen({
         ) : (
           targetPlanName && (
             <Button
-              onClick={handleInterest}
+              onClick={handleUpgrade}
               disabled={submitting}
               className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
             >
               {submitting
                 ? "Registrando..."
-                : `Tenho interesse no plano ${targetPlanName}`}
+                : BILLING_ENABLED
+                  ? `Assinar o plano ${targetPlanName}`
+                  : `Tenho interesse no plano ${targetPlanName}`}
             </Button>
           )
         )}

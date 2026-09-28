@@ -32,7 +32,14 @@ export async function updateSession(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Protected routes: redirect to login if not authenticated
-  const protectedPrefixes = ["/dashboard", "/vehicles", "/refuels", "/settings"];
+  const protectedPrefixes = [
+    "/dashboard",
+    "/vehicles",
+    "/refuels",
+    "/settings",
+    "/account",
+    "/assinatura",
+  ];
   const isProtected = protectedPrefixes.some((prefix) =>
     pathname.startsWith(prefix)
   );

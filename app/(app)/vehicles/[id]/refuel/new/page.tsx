@@ -11,13 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
-import {
-  PLANS,
-  isPlan,
-  isUnlimited,
-  nextPlan,
-  type Plan,
-} from "@/lib/plans";
+import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 
@@ -135,7 +129,7 @@ export default function NewRefuelPage() {
             .eq("vehicle_id", vehicleId),
           supabase
             .from("profiles")
-            .select("plan")
+            .select("plan, plan_expires_at")
             .eq("id", user.id)
             .single(),
         ]);
@@ -159,9 +153,10 @@ export default function NewRefuelPage() {
       }
 
       const count = countRes.count ?? 0;
-      const userPlan: Plan = isPlan(profileRes.data?.plan)
-        ? profileRes.data!.plan
-        : "free";
+      const userPlan: Plan = getEffectivePlan(
+        profileRes.data?.plan,
+        profileRes.data?.plan_expires_at
+      );
       setRefuelCount(count);
       setPlan(userPlan);
 
