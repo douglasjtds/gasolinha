@@ -21,6 +21,14 @@ import { toast } from "sonner";
 import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
 import { isFuelDisallowed } from "@/lib/fuel-rules";
 import { buildYearOptions } from "@/lib/vehicle-years";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 const YEAR_OPTIONS = buildYearOptions();
 
@@ -50,54 +58,74 @@ export default function EditVehiclePage() {
   const [fuelTypes, setFuelTypes] = useState<string[]>([]);
   const [usedFuelTypes, setUsedFuelTypes] = useState<Set<string>>(new Set());
   const [pageLoading, setPageLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
+      setLoadError(false);
+      setPageLoading(true);
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const [vehicleRes, refuelsRes] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("*")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .single(),
+          supabase
+            .from("refuels")
+            .select("fuel_type")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id),
+        ]);
+
+        // Só PGRST116 é "não existe"; queda de rede vira LoadError.
+        const vehicle = maybeOrThrow(vehicleRes);
+        if (!vehicle) {
+          router.replace("/dashboard");
+          return;
+        }
+
+        // Obrigatório: sem os combustíveis em uso, a trava que impede remover
+        // um combustível já usado em abastecimentos some em silêncio.
+        const refuels = dataOrThrow(refuelsRes);
+        if (cancelled) return;
+
+        setModel(vehicle.model);
+        setBrand(vehicle.brand ?? "");
+        setYear(vehicle.year ?? null);
+        setNickname(vehicle.nickname ?? "");
+        setColor(vehicle.color ?? "");
+        setType(vehicle.type);
+        setFuelTypes(vehicle.fuel_types);
+        setUsedFuelTypes(new Set(refuels.map((r) => r.fuel_type)));
+        setPageLoading(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setPageLoading(false);
       }
-
-      const [vehicleRes, refuelsRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("*")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .eq("is_active", true)
-          .single(),
-        supabase
-          .from("refuels")
-          .select("fuel_type")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id),
-      ]);
-
-      if (!vehicleRes.data) {
-        router.replace("/dashboard");
-        return;
-      }
-
-      setModel(vehicleRes.data.model);
-      setBrand(vehicleRes.data.brand ?? "");
-      setYear(vehicleRes.data.year ?? null);
-      setNickname(vehicleRes.data.nickname ?? "");
-      setColor(vehicleRes.data.color ?? "");
-      setType(vehicleRes.data.type);
-      setFuelTypes(vehicleRes.data.fuel_types);
-      setUsedFuelTypes(
-        new Set((refuelsRes.data ?? []).map((r) => r.fuel_type))
-      );
-      setPageLoading(false);
     }
+
     fetchData();
-  }, [vehicleId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, router, attempt]);
 
   const handleTypeChange = (newType: string) => {
     setType(newType);
@@ -138,15 +166,21 @@ export default function EditVehiclePage() {
     setLoading(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user;
+    try {
+      user = await getCurrentUser(supabase);
+    } catch {
+      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      setError(SUBMIT_OFFLINE_MESSAGE);
+      setLoading(false);
+      return;
+    }
     if (!user) {
       router.push("/login");
       return;
     }
 
-    const { error: updateError } = await supabase
+    const updateRes = await supabase
       .from("vehicles")
       .update({
         model: model.trim(),
@@ -160,8 +194,12 @@ export default function EditVehiclePage() {
       .eq("id", vehicleId)
       .eq("user_id", user.id);
 
-    if (updateError) {
-      setError("Erro ao atualizar veículo. Tente novamente.");
+    if (updateRes.error) {
+      setError(
+        isNetworkFailure(updateRes)
+          ? SUBMIT_OFFLINE_MESSAGE
+          : "Erro ao atualizar veículo. Tente novamente."
+      );
       setLoading(false);
       return;
     }
@@ -172,6 +210,10 @@ export default function EditVehiclePage() {
     toast.success("Veículo atualizado!");
     router.push(`/vehicles/${vehicleId}`);
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (pageLoading) {
     return (

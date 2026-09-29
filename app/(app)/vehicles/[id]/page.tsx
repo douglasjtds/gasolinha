@@ -29,6 +29,13 @@ import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 import { InfoPopover } from "@/components/info-popover";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 import {
   MAINTENANCE_TYPE_LABELS,
@@ -116,6 +123,8 @@ export default function VehicleDetailPage() {
   const [refuels, setRefuels] = useState<Refuel[]>([]);
   const [maintenances, setMaintenances] = useState<Maintenance[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<Refuel | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteMaintenanceTarget, setDeleteMaintenanceTarget] =
@@ -134,84 +143,108 @@ export default function VehicleDetailPage() {
   const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
   useEffect(() => {
-    async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
-      }
+    let cancelled = false;
 
-      const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
-      const cached = readCache<{
-        vehicle: Vehicle;
-        refuels: Refuel[];
-        maintenances?: Maintenance[];
-      }>(cacheKey);
-      if (cached) {
-        setVehicle(cached.data.vehicle);
-        setRefuels(cached.data.refuels);
-        setMaintenances(
-          (cached.data.maintenances ?? [])
-            .map(normalizeMaintenance)
-            .filter((m): m is Maintenance => m !== null)
-        );
+    async function fetchData() {
+      setLoadError(false);
+      let showingCache = false;
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
+        const cached = readCache<{
+          vehicle: Vehicle;
+          refuels: Refuel[];
+          maintenances?: Maintenance[];
+        }>(cacheKey);
+        if (cached) {
+          setVehicle(cached.data.vehicle);
+          setRefuels(cached.data.refuels);
+          setMaintenances(
+            (cached.data.maintenances ?? [])
+              .map(normalizeMaintenance)
+              .filter((m): m is Maintenance => m !== null)
+          );
+          setLoading(false);
+          showingCache = true;
+        } else {
+          setLoading(true);
+        }
+
+        const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("*")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .single(),
+          supabase
+            .from("refuels")
+            .select("*")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("maintenances")
+            .select("*")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false }),
+          getUserPlan(supabase, user.id),
+        ]);
+
+        // Só PGRST116 é "não existe". Antes, uma queda de rede aqui apagava
+        // todo o cache offline e redirecionava para o dashboard.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        if (!vehicleData) {
+          // Vehicle no longer active (or never existed) — drop stale cache
+          clearCache("gasolinha:cache:");
+          router.replace("/dashboard");
+          return;
+        }
+
+        // Obrigatórios: com lista vazia por falha, o writeCache abaixo gravaria
+        // "nenhum abastecimento" por cima de dados bons.
+        const freshRefuels = dataOrThrow(refuelsRes);
+        const freshMaintenances = dataOrThrow(maintenancesRes)
+          .map(normalizeMaintenance)
+          .filter((m): m is Maintenance => m !== null);
+        if (cancelled) return;
+
+        setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
+        setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
+        setVehicle(vehicleData);
+        setRefuels(freshRefuels);
+        setMaintenances(freshMaintenances);
+        writeCache(cacheKey, {
+          vehicle: vehicleData,
+          refuels: freshRefuels,
+          maintenances: freshMaintenances,
+        });
+        setLoading(false);
+      } catch {
+        if (cancelled) return;
+        // Com o cache já na tela, ele fica: é o que o usuário tinha de mais
+        // recente. Sem cache, erro com "Tentar novamente".
+        if (!showingCache) setLoadError(true);
         setLoading(false);
       }
-
-      const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("*")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .eq("is_active", true)
-          .single(),
-        supabase
-          .from("refuels")
-          .select("*")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .order("date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("maintenances")
-          .select("*")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .order("date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        getUserPlan(supabase, user.id),
-      ]);
-
-      setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
-      setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
-
-      if (!vehicleRes.data) {
-        // Vehicle no longer active (or never existed) — drop stale cache
-        clearCache("gasolinha:cache:");
-        router.replace("/dashboard");
-        return;
-      }
-
-      const freshRefuels = refuelsRes.data || [];
-      const freshMaintenances = (maintenancesRes.data ?? [])
-        .map(normalizeMaintenance)
-        .filter((m): m is Maintenance => m !== null);
-      setVehicle(vehicleRes.data);
-      setRefuels(freshRefuels);
-      setMaintenances(freshMaintenances);
-      writeCache(cacheKey, {
-        vehicle: vehicleRes.data,
-        refuels: freshRefuels,
-        maintenances: freshMaintenances,
-      });
-      setLoading(false);
     }
+
     fetchData();
-  }, [vehicleId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, router, attempt]);
 
   const handleOpenRow = useCallback(
     (id: string) => {
@@ -319,22 +352,31 @@ export default function VehicleDetailPage() {
     setDeletingVehicle(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user;
+    try {
+      user = await getCurrentUser(supabase);
+    } catch {
+      toast.error("Sem conexão. Tente excluir de novo.");
+      setDeletingVehicle(false);
+      return;
+    }
     if (!user) {
       router.push("/login");
       return;
     }
 
-    const { error } = await supabase
+    const deleteRes = await supabase
       .from("vehicles")
       .update({ is_active: false })
       .eq("id", vehicleId)
       .eq("user_id", user.id);
 
-    if (error) {
-      toast.error("Erro ao excluir veículo.");
+    if (deleteRes.error) {
+      toast.error(
+        isNetworkFailure(deleteRes)
+          ? "Sem conexão. Tente excluir de novo."
+          : "Erro ao excluir veículo."
+      );
       setDeletingVehicle(false);
       return;
     }
@@ -358,6 +400,10 @@ export default function VehicleDetailPage() {
     () => getPendingAlerts(maintenances, currentOdometer, getBrasiliaToday()),
     [maintenances, currentOdometer]
   );
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (loading || !vehicle) {
     return (

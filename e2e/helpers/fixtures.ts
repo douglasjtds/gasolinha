@@ -45,6 +45,16 @@ export const test = base.extend<{ preparedPage: void }>({
           }`
         );
       });
+      // Resposta com erro HTTP não é "requestfailed": a requisição completou.
+      // Sem isto, um 401 do Supabase aparece só como "Failed to load resource"
+      // no console, sem dizer qual URL.
+      page.on("response", (res) => {
+        if (res.status() >= 400) {
+          problemas.push(
+            `HTTP ${res.status()}: ${res.request().method()} ${res.url()}`
+          );
+        }
+      });
 
       await context.addInitScript(() => {
         Object.defineProperty(navigator, "serviceWorker", {

@@ -1,4 +1,5 @@
 import type { createClient } from "@/lib/supabase/client";
+import { dataOrThrow } from "@/lib/supabase-result";
 
 type SupabaseClient = ReturnType<typeof createClient>;
 
@@ -173,15 +174,20 @@ export function getEffectivePlan(
   return expiresAt.getTime() > Date.now() ? plan : "free";
 }
 
+/**
+ * Lança LoadError se a consulta falhar. Já retornou "free" no erro, e isso
+ * mostrava limites e tela de upgrade do plano grátis para assinantes sempre que
+ * a rede oscilava — ver lib/supabase-result.ts.
+ */
 export async function getUserPlan(
   supabase: SupabaseClient,
   userId: string
 ): Promise<Plan> {
-  const { data, error } = await supabase
+  const res = await supabase
     .from("profiles")
     .select("plan, plan_expires_at")
     .eq("id", userId)
     .single();
-  if (error || !data) return "free";
+  const data = dataOrThrow(res);
   return getEffectivePlan(data.plan, data.plan_expires_at);
 }

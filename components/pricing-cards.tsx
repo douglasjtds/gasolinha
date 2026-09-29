@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { getCurrentUser } from "@/lib/supabase-result";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
@@ -43,15 +44,16 @@ export function PricingCards({ currentPlan }: PricingCardsProps) {
     setInterestPlan(targetPlan);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // Falha de rede lança e cai no toast de erro, em vez de sair em
+      // silêncio (getUser) ou mostrar sucesso sem ter gravado nada (insert).
+      const user = await getCurrentUser(supabase);
       if (!user) return;
 
-      await supabase.from("upgrade_interests").insert({
+      const { error } = await supabase.from("upgrade_interests").insert({
         user_id: user.id,
         plan_interest: targetPlan,
       });
+      if (error) throw error;
 
       setSubmittedPlans((prev) => {
         const next = new Set(prev);

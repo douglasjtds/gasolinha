@@ -59,7 +59,9 @@ export function RenewalBanner() {
       setState({ plan: data.plan, expiresAt, expired: msLeft <= 0 });
     }
 
-    check();
+    // Em falha de rede o banner simplesmente não aparece nesta visita e é
+    // checado de novo na próxima. O catch só evita a rejeição não tratada.
+    check().catch(() => {});
     return () => {
       cancelled = true;
     };

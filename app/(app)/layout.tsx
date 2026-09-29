@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { OfflineIndicator } from "@/components/offline-indicator";
 import { clearCache } from "@/lib/offline-cache";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
+import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
 import { User, LogOut, ChevronDown } from "lucide-react";
 
 export default function AppLayout({
@@ -24,17 +25,22 @@ export default function AppLayout({
 
   useEffect(() => {
     async function fetchPlan() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-      const { data } = await supabase
-        .from("profiles")
-        .select("plan, plan_expires_at")
-        .eq("id", user.id)
-        .single();
-      setPlan(getEffectivePlan(data?.plan, data?.plan_expires_at));
+      // O badge é secundário: em qualquer falha ele só fica oculto. O que não
+      // pode é mostrar "Grátis" para um assinante porque o perfil não carregou.
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) return;
+        const res = await supabase
+          .from("profiles")
+          .select("plan, plan_expires_at")
+          .eq("id", user.id)
+          .single();
+        const data = dataOrThrow(res);
+        setPlan(getEffectivePlan(data.plan, data.plan_expires_at));
+      } catch {
+        // Badge oculto.
+      }
     }
     fetchPlan();
   }, []);
