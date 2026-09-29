@@ -5,6 +5,7 @@ import {
   createAdminClient,
   createTestUser,
   deleteTestUser,
+  seedRefuels,
   seedVehicle,
   setPlan,
   type TestUser,
@@ -52,8 +53,18 @@ test.beforeAll(() => {
 });
 
 test.afterAll(async () => {
+  // Tenta todos mesmo se um falhar: parar no primeiro deixaria os demais
+  // usuários de teste para trás no projeto de dev.
+  const falhas: string[] = [];
   for (const user of criados) {
-    await deleteTestUser(admin, user.id);
+    try {
+      await deleteTestUser(admin, user.id);
+    } catch (erro) {
+      falhas.push(`${user.email}: ${(erro as Error).message}`);
+    }
+  }
+  if (falhas.length > 0) {
+    throw new Error(`Usuários do spec de sincronia não apagados:\n${falhas.join("\n")}`);
   }
 });
 
@@ -131,22 +142,22 @@ test("os limites de abastecimento do SQL batem com lib/plans.ts", async () => {
 
     if (isUnlimited(limite)) {
       await travarEm(user, plan);
-      // O maior limite finito declarado é 100 (basic).
-      for (let i = 0; i < 101; i++) {
-        const { error } = await inserir(10000 + i);
-        expect(error, `plano ${plan}: devia ser ilimitado`).toBeNull();
-      }
+      // Um a mais que o maior limite finito declarado (100, do basic).
+      await seedRefuels(admin, user.id, vehicleId, 101);
+      const { count } = await admin
+        .from("refuels")
+        .select("*", { count: "exact", head: true })
+        .eq("vehicle_id", vehicleId);
+      expect(count, `plano ${plan}: devia ser ilimitado`).toBe(101);
       continue;
     }
 
     await destravar(user, "outras");
-    // Uma linha por request de propósito: o trigger faz SELECT count(*) da
-    // própria tabela em BEFORE INSERT FOR EACH ROW, e a visibilidade das linhas
-    // anteriores do mesmo comando não é garantia que valha apostar.
-    for (let i = 0; i < limite; i++) {
-      const { error } = await inserir(10000 + i);
-      expect(error, `plano ${plan}: falhou ao semear a linha ${i + 1}`).toBeNull();
-    }
+    // Insert multi-linha: verificado contra o banco que o trigger enxerga as
+    // linhas anteriores do mesmo comando (ver seedRefuels em helpers/admin.ts).
+    // Um request por linha gerava ~100 chamadas só aqui, carga suficiente para
+    // o projeto de dev começar a derrubar conexão com "fetch failed".
+    await seedRefuels(admin, user.id, vehicleId, limite);
     await travarEm(user, plan);
 
     const excedente = await inserir(99999);

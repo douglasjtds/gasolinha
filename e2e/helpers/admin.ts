@@ -36,6 +36,37 @@ export function createAdminClient(): SupabaseClient {
   });
 }
 
+/**
+ * Repete a operação quando a falha é de rede.
+ *
+ * O projeto Supabase de dev derruba conexão de vez em quando sob a carga desta
+ * suíte, e o sintoma é `TypeError: fetch failed` — falha em nível de conexão,
+ * não status HTTP, então não há `error` estruturado para inspecionar. Sem isto,
+ * um blip derruba um teste ou, pior, deixa usuário de teste para trás.
+ */
+async function comRetry<T>(rotulo: string, fn: () => PromiseLike<T>): Promise<T> {
+  const TENTATIVAS = 4;
+  let ultimoErro: unknown;
+
+  for (let i = 0; i < TENTATIVAS; i++) {
+    try {
+      return await fn();
+    } catch (erro) {
+      ultimoErro = erro;
+      const msg = String((erro as Error)?.message ?? erro);
+      const ehRede =
+        msg.includes("fetch failed") ||
+        msg.includes("ECONNRESET") ||
+        msg.includes("ETIMEDOUT") ||
+        msg.includes("socket hang up");
+      if (!ehRede || i === TENTATIVAS - 1) throw erro;
+      await new Promise((r) => setTimeout(r, 300 * 2 ** i));
+    }
+  }
+
+  throw new Error(`${rotulo}: ${String(ultimoErro)}`);
+}
+
 export type Plan = "free" | "basic" | "pro" | "enterprise";
 
 export type TestUser = {
@@ -79,12 +110,14 @@ export async function createTestUser(
     .toString(36)
     .slice(2, 8)}@example.com`;
 
-  const { data, error } = await admin.auth.admin.createUser({
-    email,
-    password: TEST_PASSWORD,
-    email_confirm: true,
-    user_metadata: { full_name: `E2E ${role}` },
-  });
+  const { data, error } = await comRetry(`criar ${role}`, () =>
+    admin.auth.admin.createUser({
+      email,
+      password: TEST_PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: `E2E ${role}` },
+    })
+  );
 
   if (error || !data.user) {
     throw new Error(`Falha ao criar usuário de teste "${role}": ${error?.message}`);
@@ -111,7 +144,9 @@ export async function setPlan(
     patch.plan_expires_at = planExpiresAt ? planExpiresAt.toISOString() : null;
   }
 
-  const { error } = await admin.from("profiles").update(patch).eq("id", userId);
+  const { error } = await comRetry(`definir plano ${plan}`, () =>
+    admin.from("profiles").update(patch).eq("id", userId)
+  );
   if (error) {
     throw new Error(`Falha ao definir plano "${plan}" para ${userId}: ${error.message}`);
   }
@@ -122,24 +157,26 @@ export async function seedVehicle(
   userId: string,
   overrides: Record<string, unknown> = {}
 ): Promise<string> {
-  const { data, error } = await admin
-    .from("vehicles")
-    .insert({
-      user_id: userId,
-      brand: "Fiat",
-      model: "Argo 1.0",
-      year: 2022,
-      nickname: "Foguete",
-      color: "Prata",
-      type: "car",
-      // Dois combustíveis de propósito: o seletor de combustível do
-      // abastecimento só é renderizado quando fuel_types.length > 1.
-      fuel_types: ["gasoline", "ethanol"],
-      is_active: true,
-      ...overrides,
-    })
-    .select("id")
-    .single();
+  const { data, error } = await comRetry("semear veículo", () =>
+    admin
+      .from("vehicles")
+      .insert({
+        user_id: userId,
+        brand: "Fiat",
+        model: "Argo 1.0",
+        year: 2022,
+        nickname: "Foguete",
+        color: "Prata",
+        type: "car",
+        // Dois combustíveis de propósito: o seletor de combustível do
+        // abastecimento só é renderizado quando fuel_types.length > 1.
+        fuel_types: ["gasoline", "ethanol"],
+        is_active: true,
+        ...overrides,
+      })
+      .select("id")
+      .single()
+  );
 
   if (error || !data) {
     throw new Error(`Falha ao semear veículo: ${error?.message}`);
@@ -153,36 +190,62 @@ export async function seedRefuel(
   vehicleId: string,
   overrides: Record<string, unknown> = {}
 ): Promise<void> {
-  const { error } = await admin.from("refuels").insert({
-    user_id: userId,
-    vehicle_id: vehicleId,
-    odometer: 10000,
-    liters: 40,
-    total_cost: 240,
-    fuel_type: "gasoline",
-    price_per_liter: 6,
-    date: "2026-01-01",
-    ...overrides,
-  });
+  const { error } = await comRetry("semear abastecimento", () =>
+    admin.from("refuels").insert({
+      user_id: userId,
+      vehicle_id: vehicleId,
+      odometer: 10000,
+      liters: 40,
+      total_cost: 240,
+      fuel_type: "gasoline",
+      price_per_liter: 6,
+      date: "2026-01-01",
+      ...overrides,
+    })
+  );
 
   if (error) {
     throw new Error(`Falha ao semear abastecimento: ${error.message}`);
   }
 }
 
-/** Semeia N abastecimentos com odômetro crescente, um request por linha. */
+/**
+ * Semeia N abastecimentos com odômetro crescente, num único insert.
+ *
+ * Multi-linha é seguro aqui: o trigger enforce_refuel_limit faz SELECT count(*)
+ * em BEFORE INSERT FOR EACH ROW e **enxerga** as linhas anteriores do mesmo
+ * comando — verificado contra o banco (5 linhas num insert passam no free, 6
+ * falham com refuel_limit_reached e nenhuma é gravada). Importa porque um
+ * request por linha gerava ~100 chamadas no spec de sincronia, carga suficiente
+ * para o projeto de dev começar a derrubar conexão.
+ */
 export async function seedRefuels(
   admin: SupabaseClient,
   userId: string,
   vehicleId: string,
   count: number
 ): Promise<void> {
-  for (let i = 0; i < count; i++) {
-    await seedRefuel(admin, userId, vehicleId, {
-      odometer: 10000 + i * 400,
-      km_per_liter: i === 0 ? null : 10,
-      km_driven: i === 0 ? null : 400,
-    });
+  if (count === 0) return;
+
+  const linhas = Array.from({ length: count }, (_, i) => ({
+    user_id: userId,
+    vehicle_id: vehicleId,
+    odometer: 10000 + i * 400,
+    liters: 40,
+    total_cost: 240,
+    fuel_type: "gasoline",
+    price_per_liter: 6,
+    date: "2026-01-01",
+    km_per_liter: i === 0 ? null : 10,
+    km_driven: i === 0 ? null : 400,
+  }));
+
+  const { error } = await comRetry("semear abastecimentos", () =>
+    admin.from("refuels").insert(linhas)
+  );
+
+  if (error) {
+    throw new Error(`Falha ao semear ${count} abastecimentos: ${error.message}`);
   }
 }
 
@@ -195,7 +258,9 @@ export async function deleteVehicles(
   admin: SupabaseClient,
   userId: string
 ): Promise<void> {
-  const { error } = await admin.from("vehicles").delete().eq("user_id", userId);
+  const { error } = await comRetry("apagar veículos", () =>
+    admin.from("vehicles").delete().eq("user_id", userId)
+  );
   if (error) throw new Error(`Falha ao apagar veículos: ${error.message}`);
 }
 
@@ -203,7 +268,9 @@ export async function deleteRefuels(
   admin: SupabaseClient,
   userId: string
 ): Promise<void> {
-  const { error } = await admin.from("refuels").delete().eq("user_id", userId);
+  const { error } = await comRetry("apagar abastecimentos", () =>
+    admin.from("refuels").delete().eq("user_id", userId)
+  );
   if (error) throw new Error(`Falha ao apagar abastecimentos: ${error.message}`);
 }
 
@@ -216,8 +283,46 @@ export async function deleteTestUser(
   admin: SupabaseClient,
   userId: string
 ): Promise<void> {
-  const { error } = await admin.auth.admin.deleteUser(userId);
+  const { error } = await comRetry("apagar usuário", () =>
+    admin.auth.admin.deleteUser(userId)
+  );
   if (error) {
     throw new Error(`Falha ao apagar usuário ${userId}: ${error.message}`);
   }
+}
+
+/**
+ * Rede de segurança: apaga usuários de teste órfãos de execuções anteriores.
+ *
+ * Um run que morre no meio (Ctrl+C, crash, queda de rede no teardown) deixa
+ * usuários para trás, e eles se acumulam silenciosamente no projeto de dev.
+ * O corte por idade evita que uma execução apague os usuários de outra que
+ * esteja rodando em paralelo: a suíte inteira leva ~2 minutos.
+ */
+export async function sweepOrphanTestUsers(
+  admin: SupabaseClient,
+  idadeMinimaMs = 30 * 60 * 1000
+): Promise<string[]> {
+  const { data, error } = await comRetry("listar usuários", () =>
+    admin.auth.admin.listUsers({ perPage: 1000 })
+  );
+  if (error) throw new Error(`Falha ao listar usuários: ${error.message}`);
+
+  const limite = Date.now() - idadeMinimaMs;
+  const orfaos = data.users.filter(
+    (u) =>
+      (u.email ?? "").startsWith("gasolinha-e2e-") &&
+      new Date(u.created_at).getTime() < limite
+  );
+
+  const apagados: string[] = [];
+  for (const u of orfaos) {
+    try {
+      await deleteTestUser(admin, u.id);
+      apagados.push(u.email!);
+    } catch {
+      // Órfão que resiste não deve derrubar o teardown do run atual.
+    }
+  }
+  return apagados;
 }

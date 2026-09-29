@@ -5,6 +5,7 @@ import {
   createAdminClient,
   deleteTestUser,
   loadUsers,
+  sweepOrphanTestUsers,
 } from "../helpers/admin";
 
 /**
@@ -29,6 +30,15 @@ teardown("apaga os usuários de teste", async () => {
   }
 
   fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+
+  // Varre sobras de execuções que morreram no meio, para elas não se
+  // acumularem no projeto de dev.
+  const orfaos = await sweepOrphanTestUsers(admin);
+  if (orfaos.length > 0) {
+    console.log(
+      `Varridos ${orfaos.length} usuários de teste órfãos de execuções anteriores.`
+    );
+  }
 
   if (falhas.length > 0) {
     throw new Error(
