@@ -1,0 +1,294 @@
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import {
+  computeRemindersForMaintenance,
+  getPendingAlerts,
+  isMaintenanceType,
+  isReminderable,
+  normalizeMaintenance,
+  parseDecimal,
+  sanitizeDecimal,
+  type Maintenance,
+  type MaintenanceReminders,
+} from "@/lib/maintenance";
+
+const HOJE = "2026-03-01";
+const ODOMETRO_ATUAL = 10_000;
+
+function manutencao(
+  reminders: MaintenanceReminders | null,
+  overrides: Partial<Maintenance> = {}
+): Maintenance {
+  return {
+    id: "m1",
+    vehicle_id: "v1",
+    types: ["oil_change"],
+    date: "2026-01-15",
+    odometer: 9_000,
+    total_cost: 300,
+    shop: null,
+    notes: null,
+    reminders,
+    created_at: "2026-01-15T12:00:00Z",
+    ...overrides,
+  };
+}
+
+/** Status do único alerta esperado, para os casos de um lembrete só. */
+function statusDe(reminders: MaintenanceReminders, odometro = ODOMETRO_ATUAL) {
+  const alertas = computeRemindersForMaintenance(
+    manutencao(reminders),
+    odometro,
+    HOJE
+  );
+  assert.equal(alertas.length, 1, "esperava exatamente um alerta");
+  return alertas[0];
+}
+
+describe("computeRemindersForMaintenance — limiar de quilometragem", () => {
+  // O corte é kmRemaining <= 500 para "upcoming" e <= 0 para "overdue".
+  test("501 km restantes ainda não alerta", () => {
+    const alerta = statusDe({ oil_change: { odometer: 10_501, date: null } });
+    assert.equal(alerta.status, "none");
+    assert.equal(alerta.kmRemaining, 501);
+  });
+
+  test("exatamente 500 km restantes já alerta", () => {
+    const alerta = statusDe({ oil_change: { odometer: 10_500, date: null } });
+    assert.equal(alerta.status, "upcoming");
+    assert.equal(alerta.kmRemaining, 500);
+  });
+
+  test("zero km restantes conta como vencido", () => {
+    const alerta = statusDe({ oil_change: { odometer: 10_000, date: null } });
+    assert.equal(alerta.status, "overdue");
+    assert.equal(alerta.kmRemaining, 0);
+  });
+
+  test("odômetro já passado é vencido", () => {
+    const alerta = statusDe({ oil_change: { odometer: 9_000, date: null } });
+    assert.equal(alerta.status, "overdue");
+    assert.equal(alerta.kmRemaining, -1_000);
+  });
+});
+
+describe("computeRemindersForMaintenance — limiar de data", () => {
+  // O corte é daysRemaining <= 30 para "upcoming", mas < 0 para "overdue":
+  // o dia do vencimento ainda conta como "chegando", não como vencido.
+  test("31 dias à frente ainda não alerta", () => {
+    const alerta = statusDe({ oil_change: { odometer: null, date: "2026-04-01" } });
+    assert.equal(alerta.status, "none");
+    assert.equal(alerta.daysRemaining, 31);
+  });
+
+  test("exatamente 30 dias à frente já alerta", () => {
+    const alerta = statusDe({ oil_change: { odometer: null, date: "2026-03-31" } });
+    assert.equal(alerta.status, "upcoming");
+    assert.equal(alerta.daysRemaining, 30);
+  });
+
+  test("vencendo hoje ainda é 'chegando', não vencido", () => {
+    const alerta = statusDe({ oil_change: { odometer: null, date: HOJE } });
+    assert.equal(alerta.status, "upcoming");
+    assert.equal(alerta.daysRemaining, 0);
+  });
+
+  test("um dia de atraso já é vencido", () => {
+    const alerta = statusDe({ oil_change: { odometer: null, date: "2026-02-28" } });
+    assert.equal(alerta.status, "overdue");
+    assert.equal(alerta.daysRemaining, -1);
+  });
+});
+
+describe("computeRemindersForMaintenance — combinações", () => {
+  test("lembrete sem km e sem data não gera alerta", () => {
+    const alerta = statusDe({ oil_change: { odometer: null, date: null } });
+    assert.equal(alerta.status, "none");
+    assert.equal(alerta.kmRemaining, null);
+    assert.equal(alerta.daysRemaining, null);
+  });
+
+  test("km vencido ganha de data distante", () => {
+    const alerta = statusDe({
+      oil_change: { odometer: 9_500, date: "2026-12-31" },
+    });
+    assert.equal(alerta.status, "overdue");
+  });
+
+  test("data vencida ganha de km distante", () => {
+    const alerta = statusDe({
+      oil_change: { odometer: 50_000, date: "2026-01-01" },
+    });
+    assert.equal(alerta.status, "overdue");
+  });
+
+  test("sem odômetro conhecido, decide só pela data", () => {
+    const alerta = statusDe(
+      { oil_change: { odometer: 10_500, date: "2026-12-31" } },
+      null as unknown as number
+    );
+    assert.equal(alerta.kmRemaining, null);
+    assert.equal(alerta.status, "none");
+  });
+
+  test("sem reminders não há alerta nenhum", () => {
+    assert.deepEqual(
+      computeRemindersForMaintenance(manutencao(null), ODOMETRO_ATUAL, HOJE),
+      []
+    );
+  });
+
+  test("troca de pneus não tem lembrete, mesmo se vier no payload", () => {
+    const alertas = computeRemindersForMaintenance(
+      manutencao({ tire_change: { odometer: 10_010, date: null } }),
+      ODOMETRO_ATUAL,
+      HOJE
+    );
+    assert.deepEqual(alertas, []);
+  });
+
+  test("óleo e revisão geram um alerta cada", () => {
+    const alertas = computeRemindersForMaintenance(
+      manutencao({
+        oil_change: { odometer: 10_100, date: null },
+        general_inspection: { odometer: null, date: "2026-03-10" },
+      }),
+      ODOMETRO_ATUAL,
+      HOJE
+    );
+
+    assert.deepEqual(
+      alertas.map((a) => [a.reminderType, a.status]),
+      [
+        ["oil_change", "upcoming"],
+        ["general_inspection", "upcoming"],
+      ]
+    );
+  });
+});
+
+describe("getPendingAlerts", () => {
+  test("junta várias manutenções e descarta as que não alertam", () => {
+    const vencida = manutencao(
+      { oil_change: { odometer: 9_000, date: null } },
+      { id: "vencida" }
+    );
+    const tranquila = manutencao(
+      { oil_change: { odometer: 50_000, date: null } },
+      { id: "tranquila" }
+    );
+    const chegando = manutencao(
+      { general_inspection: { odometer: null, date: "2026-03-20" } },
+      { id: "chegando" }
+    );
+
+    const alertas = getPendingAlerts(
+      [vencida, tranquila, chegando],
+      ODOMETRO_ATUAL,
+      HOJE
+    );
+
+    assert.deepEqual(
+      alertas.map((a) => [a.maintenance.id, a.status]),
+      [
+        ["vencida", "overdue"],
+        ["chegando", "upcoming"],
+      ]
+    );
+  });
+
+  test("lista vazia devolve lista vazia", () => {
+    assert.deepEqual(getPendingAlerts([], ODOMETRO_ATUAL, HOJE), []);
+  });
+});
+
+describe("normalizeMaintenance", () => {
+  const valido = {
+    id: "m1",
+    vehicle_id: "v1",
+    types: ["oil_change"],
+    date: "2026-01-15",
+    odometer: "9000",
+    total_cost: "300.50",
+    created_at: "2026-01-15T12:00:00Z",
+  };
+
+  test("converte os numéricos que o Postgres devolve como string", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const m = normalizeMaintenance(valido);
+
+    assert.equal(m?.odometer, 9_000);
+    assert.equal(m?.total_cost, 300.5);
+    assert.equal(m?.shop, null);
+    assert.equal(m?.notes, null);
+    assert.equal(m?.reminders, null);
+  });
+
+  test("rejeita payload que não é objeto", (t) => {
+    t.mock.method(console, "warn", () => {});
+    assert.equal(normalizeMaintenance(null), null);
+    assert.equal(normalizeMaintenance("m1"), null);
+    assert.equal(normalizeMaintenance(undefined), null);
+  });
+
+  test("rejeita quando falta campo de texto obrigatório", (t) => {
+    t.mock.method(console, "warn", () => {});
+    for (const campo of ["id", "vehicle_id", "date", "created_at"]) {
+      const sem = { ...valido, [campo]: undefined };
+      assert.equal(normalizeMaintenance(sem), null, `passou sem ${campo}`);
+    }
+  });
+
+  // Number(null) e Number("") são 0, não NaN — só o que vira NaN é rejeitado.
+  // Na prática não chega null: odometer e total_cost são NOT NULL no schema.
+  test("rejeita numérico que não converte", (t) => {
+    t.mock.method(console, "warn", () => {});
+    assert.equal(normalizeMaintenance({ ...valido, odometer: "abc" }), null);
+    assert.equal(normalizeMaintenance({ ...valido, total_cost: undefined }), null);
+    assert.equal(normalizeMaintenance({ ...valido, odometer: {} }), null);
+  });
+
+  test("rejeita quando não sobra nenhum tipo válido", (t) => {
+    t.mock.method(console, "warn", () => {});
+    assert.equal(normalizeMaintenance({ ...valido, types: [] }), null);
+    assert.equal(normalizeMaintenance({ ...valido, types: ["lavagem"] }), null);
+    assert.equal(normalizeMaintenance({ ...valido, types: "oil_change" }), null);
+  });
+
+  test("filtra tipos desconhecidos mas mantém o registro", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const m = normalizeMaintenance({
+      ...valido,
+      types: ["oil_change", "lavagem", "tire_change"],
+    });
+
+    assert.deepEqual(m?.types, ["oil_change", "tire_change"]);
+  });
+
+  test("descarta shop e notes que não são texto", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const m = normalizeMaintenance({ ...valido, shop: 42, notes: "revisão" });
+
+    assert.equal(m?.shop, null);
+    assert.equal(m?.notes, "revisão");
+  });
+});
+
+describe("utilitários de formulário", () => {
+  test("sanitizeDecimal tira tudo que não é número ou separador", () => {
+    assert.equal(sanitizeDecimal("R$ 1.234,56"), "1.234,56");
+    assert.equal(sanitizeDecimal("12abc3"), "123");
+  });
+
+  test("parseDecimal entende a vírgula brasileira", () => {
+    assert.equal(parseDecimal("300,50"), 300.5);
+    assert.equal(parseDecimal("300.50"), 300.5);
+  });
+
+  test("isMaintenanceType e isReminderable separam os tipos", () => {
+    assert.equal(isMaintenanceType("oil_change"), true);
+    assert.equal(isMaintenanceType("lavagem"), false);
+    assert.equal(isReminderable("oil_change"), true);
+    assert.equal(isReminderable("tire_change"), false);
+  });
+});
