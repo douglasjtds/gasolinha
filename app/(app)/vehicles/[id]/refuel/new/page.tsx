@@ -505,6 +505,7 @@ export default function NewRefuelPage() {
                   return (
                     <label
                       key={fuel}
+                      data-testid={`refuel-fuel-${fuel}`}
                       className={`flex items-center justify-center gap-2 rounded-xl border-2 p-3 cursor-pointer transition-colors text-sm font-medium ${
                         isSelected
                           ? "border-primary bg-primary/5 text-primary"

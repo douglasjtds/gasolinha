@@ -14,9 +14,14 @@ All commands run from the repo root (where `package.json` lives):
 npm run dev      # Start dev server (localhost:3000)
 npm run build    # Production build
 npm run lint     # ESLint (flat config, eslint.config.mjs)
+npm run test:e2e # Playwright E2E (sobe o dev server sozinho)
 ```
 
-No test runner is configured yet.
+**Testes:** só E2E, com Playwright (`e2e/`, config em `playwright.config.ts`). Não há test runner de unidade.
+
+Os testes criam e apagam os próprios usuários no Supabase de **dev** a cada execução, via `SUPABASE_SERVICE_ROLE_KEY` — sem ela o setup falha. Isso existe porque os limites de plano são contados do banco por trigger: dados residuais de um run fariam o próximo cair na tela de upsell. Ver `e2e/helpers/admin.ts`.
+
+`e2e/plan-limits-sync.spec.ts` é a guarda do aviso abaixo sobre `lib/plans.ts`: ele confere, plano por plano, que os limites declarados lá batem com os hardcoded nos triggers.
 
 ## Architecture
 

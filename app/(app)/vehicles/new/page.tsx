@@ -321,6 +321,7 @@ export default function NewVehiclePage() {
                 return (
                   <label
                     key={vt.value}
+                    data-testid={`vehicle-type-${vt.value}`}
                     className={`flex flex-col items-center gap-2 rounded-xl border-2 p-4 cursor-pointer transition-colors ${
                       isSelected
                         ? "border-primary bg-primary/5"
@@ -353,6 +354,7 @@ export default function NewVehiclePage() {
                 return (
                   <label
                     key={fuel.value}
+                    data-testid={`fuel-${fuel.value}`}
                     className={`flex items-center gap-3 ${
                       disabled
                         ? "opacity-40 cursor-not-allowed"
