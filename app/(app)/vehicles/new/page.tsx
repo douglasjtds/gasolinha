@@ -19,13 +19,7 @@ import {
 import { toast } from "sonner";
 import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
-import {
-  PLANS,
-  isPlan,
-  isUnlimited,
-  nextPlan,
-  type Plan,
-} from "@/lib/plans";
+import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import { FUEL_DEFAULTS_BY_TYPE, isFuelDisallowed } from "@/lib/fuel-rules";
 import { buildYearOptions } from "@/lib/vehicle-years";
 
@@ -76,13 +70,14 @@ export default function NewVehiclePage() {
           .select("*", { count: "exact", head: true })
           .eq("user_id", user.id)
           .eq("is_active", true),
-        supabase.from("profiles").select("plan").eq("id", user.id).single(),
+        supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
       ]);
 
       const vehicleNum = countRes.count ?? 0;
-      const userPlan: Plan = isPlan(profileRes.data?.plan)
-        ? profileRes.data!.plan
-        : "free";
+      const userPlan: Plan = getEffectivePlan(
+        profileRes.data?.plan,
+        profileRes.data?.plan_expires_at
+      );
       setVehicleCount(vehicleNum);
       setPlan(userPlan);
 
@@ -326,6 +321,7 @@ export default function NewVehiclePage() {
                 return (
                   <label
                     key={vt.value}
+                    data-testid={`vehicle-type-${vt.value}`}
                     className={`flex flex-col items-center gap-2 rounded-xl border-2 p-4 cursor-pointer transition-colors ${
                       isSelected
                         ? "border-primary bg-primary/5"
@@ -358,6 +354,7 @@ export default function NewVehiclePage() {
                 return (
                   <label
                     key={fuel.value}
+                    data-testid={`fuel-${fuel.value}`}
                     className={`flex items-center gap-3 ${
                       disabled
                         ? "opacity-40 cursor-not-allowed"

@@ -12,6 +12,12 @@
 
 # testing
 /coverage
+# playwright
+/test-results
+/playwright-report
+/blob-report
+/playwright/.cache
+/e2e/.auth
 
 # next.js
 /.next/
@@ -32,6 +38,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+# ...exceto o template de variáveis, que não tem segredo nenhum.
+!.env.example
 
 # vercel
 .vercel

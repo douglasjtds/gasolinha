@@ -15,7 +15,9 @@ export const config = {
      * - icons/ (PWA icons)
      * - sw.js (service worker)
      * - monitoring (Sentry tunnel route)
+     * - api/billing/webhook (webhook do AbacatePay: não tem cookie de sessão,
+     *   e não deve pagar um getUser() por entrega)
      */
-    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|monitoring|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|icons/|sw.js|monitoring|api/billing/webhook|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { OfflineIndicator } from "@/components/offline-indicator";
 import { clearCache } from "@/lib/offline-cache";
-import { PLANS, isPlan, type Plan } from "@/lib/plans";
+import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import { User, LogOut, ChevronDown } from "lucide-react";
 
 export default function AppLayout({
@@ -31,10 +31,10 @@ export default function AppLayout({
       if (!user) return;
       const { data } = await supabase
         .from("profiles")
-        .select("plan")
+        .select("plan, plan_expires_at")
         .eq("id", user.id)
         .single();
-      setPlan(isPlan(data?.plan) ? data!.plan : "free");
+      setPlan(getEffectivePlan(data?.plan, data?.plan_expires_at));
     }
     fetchPlan();
   }, []);

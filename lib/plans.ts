@@ -4,6 +4,10 @@ type SupabaseClient = ReturnType<typeof createClient>;
 
 export type Plan = "free" | "basic" | "pro" | "enterprise";
 
+// Planos que o usuário assina sozinho, pagando pelo app.
+// Enterprise fica de fora de propósito: é negociado e concedido na mão.
+export type PayablePlan = "basic" | "pro";
+
 export type PlanFeature = {
   label: string;
   included: boolean;
@@ -16,6 +20,10 @@ export type PlanConfig = {
   refuelLimitPerVehicle: number;
   maintenanceLimitPerVehicle: number;
   priceLabel: string;
+  // Valor em centavos — é o que o servidor cobra. priceLabel é só apresentação:
+  // o checkout nunca deriva valor de string formatada, e nunca aceita valor
+  // vindo do cliente. null = não vendido pelo app (free e enterprise).
+  priceCents: number | null;
   period: string;
   description: string;
   features: PlanFeature[];
@@ -44,6 +52,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     refuelLimitPerVehicle: 5,
     maintenanceLimitPerVehicle: 0,
     priceLabel: "R$ 0",
+    priceCents: null,
     period: "",
     description: "Para experimentar sem compromisso",
     features: [
@@ -62,6 +71,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     refuelLimitPerVehicle: 100,
     maintenanceLimitPerVehicle: 3,
     priceLabel: "R$ 9,90",
+    priceCents: 990,
     period: "/mês",
     description: "Para quem quer acompanhar de verdade",
     features: [
@@ -81,6 +91,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     refuelLimitPerVehicle: Infinity,
     maintenanceLimitPerVehicle: Infinity,
     priceLabel: "R$ 19,90",
+    priceCents: 1990,
     period: "/mês",
     description: "Para quem tem mais de um veículo",
     features: [
@@ -99,6 +110,7 @@ export const PLANS: Record<Plan, PlanConfig> = {
     refuelLimitPerVehicle: Infinity,
     maintenanceLimitPerVehicle: Infinity,
     priceLabel: "A combinar",
+    priceCents: null,
     period: "",
     description: "Para frotas e empresas",
     features: [
@@ -131,15 +143,45 @@ export function isPlan(value: unknown): value is Plan {
   return typeof value === "string" && PLAN_ORDER.includes(value as Plan);
 }
 
+export function isPayablePlan(value: unknown): value is PayablePlan {
+  return value === "basic" || value === "pro";
+}
+
+/**
+ * O plano que o usuário realmente pode usar agora.
+ *
+ * Espelha public.effective_plan() no Postgres (supabase/schema.sql §1). O banco
+ * é a fonte da verdade — isto existe para a UI mostrar o mesmo que os triggers
+ * vão aplicar, em vez de anunciar um plano que já venceu.
+ *
+ * Mantenha os dois sincronizados.
+ */
+export function getEffectivePlan(
+  plan: unknown,
+  planExpiresAt: string | Date | null | undefined
+): Plan {
+  if (!isPlan(plan)) return "free";
+  if (plan === "free") return "free";
+  if (!planExpiresAt) return plan;
+
+  const expiresAt =
+    planExpiresAt instanceof Date ? planExpiresAt : new Date(planExpiresAt);
+  // Data inválida: não dá para afirmar que expirou, então preserva o acesso.
+  // Rebaixar por erro de parse seria pior do que conceder um período a mais.
+  if (Number.isNaN(expiresAt.getTime())) return plan;
+
+  return expiresAt.getTime() > Date.now() ? plan : "free";
+}
+
 export async function getUserPlan(
   supabase: SupabaseClient,
   userId: string
 ): Promise<Plan> {
   const { data, error } = await supabase
     .from("profiles")
-    .select("plan")
+    .select("plan, plan_expires_at")
     .eq("id", userId)
     .single();
-  if (error || !data || !isPlan(data.plan)) return "free";
-  return data.plan;
+  if (error || !data) return "free";
+  return getEffectivePlan(data.plan, data.plan_expires_at);
 }
