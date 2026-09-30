@@ -3,13 +3,21 @@
 import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { MaintenanceForm } from "@/components/maintenance-form";
+import {
+  MaintenanceForm,
+  type AttachmentChanges,
+} from "@/components/maintenance-form";
 import {
   maintenanceToFormValues,
   normalizeMaintenance,
   type MaintenanceFormValues,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
+import {
+  deleteAttachments,
+  uploadAttachments,
+  type MaintenanceAttachment,
+} from "@/lib/maintenance-attachments";
 import { LoadErrorState } from "@/components/load-error";
 import {
   SUBMIT_OFFLINE_MESSAGE,
@@ -33,6 +41,10 @@ export default function EditMaintenancePage() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [initialValues, setInitialValues] =
     useState<MaintenanceFormValues | null>(null);
+  const [initialAttachments, setInitialAttachments] = useState<
+    MaintenanceAttachment[]
+  >([]);
+  const [userId, setUserId] = useState<string | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -61,7 +73,7 @@ export default function EditMaintenancePage() {
             .single(),
           supabase
             .from("maintenances")
-            .select("*")
+            .select("*, maintenance_attachments(*)")
             .eq("id", maintenanceId)
             .eq("user_id", user.id)
             .single(),
@@ -80,6 +92,8 @@ export default function EditMaintenancePage() {
 
         setVehicle(vehicleData);
         setInitialValues(maintenanceToFormValues(normalized));
+        setInitialAttachments(normalized.attachments);
+        setUserId(user.id);
         setPageLoading(false);
       } catch {
         if (cancelled) return;
@@ -95,8 +109,9 @@ export default function EditMaintenancePage() {
   }, [vehicleId, maintenanceId, router, attempt]);
 
   const handleSubmit = async (
-    values: ParsedMaintenance
-  ): Promise<{ error?: string }> => {
+    values: ParsedMaintenance,
+    { newFiles, removed }: AttachmentChanges
+  ): Promise<{ error?: string; warning?: string }> => {
     const supabase = createClient();
     const updateRes = await supabase
       .from("maintenances")
@@ -116,6 +131,21 @@ export default function EditMaintenancePage() {
         error: isNetworkFailure(updateRes)
           ? SUBMIT_OFFLINE_MESSAGE
           : "Erro ao atualizar manutenção. Tente novamente.",
+      };
+    }
+
+    // Remove antes de subir: com 3 anexos, trocar um só cabe depois que o
+    // antigo saiu (o trigger de limite conta as linhas).
+    const removal = await deleteAttachments(supabase, removed);
+    const { failed } =
+      removal.ok && userId
+        ? await uploadAttachments(supabase, userId, maintenanceId, newFiles)
+        : { failed: newFiles.length };
+
+    if (!removal.ok || failed > 0) {
+      return {
+        warning:
+          "Manutenção salva, mas os anexos não foram todos atualizados. Confira em Editar.",
       };
     }
 
@@ -144,6 +174,7 @@ export default function EditMaintenancePage() {
       loadingLabel="Salvando..."
       successMessage="Manutenção atualizada!"
       initialValues={initialValues}
+      initialAttachments={initialAttachments}
       onSubmit={handleSubmit}
     />
   );

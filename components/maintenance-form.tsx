@@ -20,6 +20,14 @@ import {
   type MaintenanceType,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
+import type {
+  MaintenanceAttachment,
+  PendingAttachment,
+} from "@/lib/maintenance-attachments";
+import {
+  MaintenanceAttachmentsField,
+  type AttachmentDraft,
+} from "@/components/maintenance-attachments-field";
 
 type Vehicle = {
   id: string;
@@ -35,7 +43,16 @@ type MaintenanceFormProps = {
   successMessage: string;
   initialValues?: MaintenanceFormValues;
   lastOdometer?: number | null;
-  onSubmit: (values: ParsedMaintenance) => Promise<{ error?: string }>;
+  initialAttachments?: MaintenanceAttachment[];
+  onSubmit: (
+    values: ParsedMaintenance,
+    attachments: AttachmentChanges
+  ) => Promise<{ error?: string; warning?: string }>;
+};
+
+export type AttachmentChanges = {
+  newFiles: PendingAttachment[];
+  removed: MaintenanceAttachment[];
 };
 
 const EMPTY_VALUES: Omit<MaintenanceFormValues, "date"> = {
@@ -58,6 +75,7 @@ export function MaintenanceForm({
   successMessage,
   initialValues,
   lastOdometer,
+  initialAttachments = [],
   onSubmit,
 }: MaintenanceFormProps) {
   const router = useRouter();
@@ -79,6 +97,14 @@ export function MaintenanceForm({
   const [inspectionNextDate, setInspectionNextDate] = useState(
     init.inspectionNextDate
   );
+  const [attachments, setAttachments] = useState<AttachmentDraft[]>(() =>
+    initialAttachments.map((a) => ({
+      kind: "existing",
+      key: a.id,
+      attachment: a,
+    }))
+  );
+  const [processingFiles, setProcessingFiles] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -179,15 +205,24 @@ export function MaintenanceForm({
 
     setLoading(true);
 
-    const result = await onSubmit({
-      types,
-      date,
-      odometer: odoVal,
-      totalCost: costVal,
-      shop: shop.trim() || null,
-      notes: notes.trim() || null,
-      reminders: remindersPayload,
-    });
+    const keptIds = new Set(
+      attachments.flatMap((d) => (d.kind === "existing" ? [d.attachment.id] : []))
+    );
+    const result = await onSubmit(
+      {
+        types,
+        date,
+        odometer: odoVal,
+        totalCost: costVal,
+        shop: shop.trim() || null,
+        notes: notes.trim() || null,
+        reminders: remindersPayload,
+      },
+      {
+        newFiles: attachments.flatMap((d) => (d.kind === "new" ? [d.pending] : [])),
+        removed: initialAttachments.filter((a) => !keptIds.has(a.id)),
+      }
+    );
 
     if (result.error) {
       setError(result.error);
@@ -195,7 +230,8 @@ export function MaintenanceForm({
       return;
     }
 
-    toast.success(successMessage);
+    if (result.warning) toast.warning(result.warning);
+    else toast.success(successMessage);
     router.push(`/vehicles/${vehicle.id}?tab=maintenance`);
   };
 
@@ -363,6 +399,13 @@ export function MaintenanceForm({
             />
           </div>
 
+          {/* Attachments */}
+          <MaintenanceAttachmentsField
+            drafts={attachments}
+            onChange={setAttachments}
+            onProcessingChange={setProcessingFiles}
+          />
+
           {/* Reminders */}
           {(hasOil || hasInspection) && (
             <div className="rounded-xl bg-muted/30 border border-border p-4 space-y-5">
@@ -402,7 +445,7 @@ export function MaintenanceForm({
           {/* Submit */}
           <Button
             type="submit"
-            disabled={loading}
+            disabled={loading || processingFiles}
             className="w-full py-3 h-auto rounded-xl text-sm font-medium active:scale-[0.98] transition-all"
           >
             {loading ? loadingLabel : submitLabel}

@@ -90,6 +90,13 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   users.gnv.vehicleId = await seedVehicle(admin, users.gnv.id);
   await seedRefuel(admin, users.gnv.id, users.gnv.vehicleId);
 
+  // pro, 1 veículo — anexos de manutenção (manutenção exige plano pago)
+  users.anexos = await createTestUser(admin, "anexos", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.anexos.vehicleId = await seedVehicle(admin, users.anexos.id);
+
   saveUsers(users);
 
   // Login pela própria tela, não cookie forjado: a sessão é cookie via

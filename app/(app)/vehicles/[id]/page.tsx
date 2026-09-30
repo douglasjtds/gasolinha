@@ -63,7 +63,10 @@ import {
   ChevronRight,
   Wrench,
   Store,
+  Paperclip,
 } from "lucide-react";
+import { MaintenanceAttachmentsView } from "@/components/maintenance-attachments-view";
+import { removeAttachmentFiles } from "@/lib/maintenance-attachments";
 
 type Refuel = {
   id: string;
@@ -188,7 +191,7 @@ export default function VehicleDetailPage() {
             .order("created_at", { ascending: false }),
           supabase
             .from("maintenances")
-            .select("*")
+            .select("*, maintenance_attachments(*)")
             .eq("vehicle_id", vehicleId)
             .eq("user_id", user.id)
             .order("date", { ascending: false })
@@ -334,6 +337,10 @@ export default function VehicleDetailPage() {
         maintenances: nextMaintenances,
       });
     }
+
+    // As linhas saíram por cascade; os arquivos no Storage não, e sem a linha
+    // ninguém mais os acharia.
+    removeAttachmentFiles(supabase, deleteMaintenanceTarget.attachments);
 
     toast.success("Manutenção excluída.");
     setDeleteMaintenanceTarget(null);
@@ -879,8 +886,14 @@ export default function VehicleDetailPage() {
                                 <Icon className="size-4 text-muted-foreground" />
                               </div>
                               <div className="min-w-0">
-                                <p className="text-sm font-medium truncate">
-                                  {typesLabel}
+                                <p className="text-sm font-medium truncate flex items-center gap-1.5">
+                                  <span className="truncate">{typesLabel}</span>
+                                  {maintenance.attachments.length > 0 && (
+                                    <Paperclip
+                                      className="size-3 shrink-0 text-muted-foreground"
+                                      aria-label="Com anexo"
+                                    />
+                                  )}
                                 </p>
                                 <p className="text-xs text-muted-foreground truncate">
                                   {formatDateBR(maintenance.date)} ·{" "}
@@ -1251,6 +1264,10 @@ export default function VehicleDetailPage() {
                   <p className="font-medium">{detailMaintenanceTarget.notes}</p>
                 </div>
               )}
+
+              <MaintenanceAttachmentsView
+                attachments={detailMaintenanceTarget.attachments}
+              />
             </div>
           )}
 

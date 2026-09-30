@@ -30,6 +30,7 @@ function manutencao(
     notes: null,
     reminders,
     created_at: "2026-01-15T12:00:00Z",
+    attachments: [],
     ...overrides,
   };
 }
@@ -222,6 +223,46 @@ describe("normalizeMaintenance", () => {
     assert.equal(m?.shop, null);
     assert.equal(m?.notes, null);
     assert.equal(m?.reminders, null);
+    assert.deepEqual(m?.attachments, []);
+  });
+
+  test("lê os anexos do embed do PostgREST e descarta os inválidos", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const anexo = {
+      id: "a1",
+      maintenance_id: "m1",
+      storage_path: "u1/m1/a1.pdf",
+      file_name: "nota.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 1234,
+      created_at: "2026-01-15T12:00:00Z",
+    };
+    const m = normalizeMaintenance({
+      ...valido,
+      maintenance_attachments: [anexo, { ...anexo, id: "a2", mime_type: "text/html" }],
+    });
+
+    assert.deepEqual(m?.attachments, [anexo]);
+  });
+
+  test("relê os anexos do formato já normalizado (cache local)", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const primeira = normalizeMaintenance({
+      ...valido,
+      maintenance_attachments: [
+        {
+          id: "a1",
+          maintenance_id: "m1",
+          storage_path: "u1/m1/a1.jpg",
+          file_name: "nota.jpg",
+          mime_type: "image/jpeg",
+          size_bytes: 500,
+          created_at: "2026-01-15T12:00:00Z",
+        },
+      ],
+    });
+
+    assert.deepEqual(normalizeMaintenance(primeira), primeira);
   });
 
   test("rejeita payload que não é objeto", (t) => {

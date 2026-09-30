@@ -275,14 +275,50 @@ export async function deleteRefuels(
 }
 
 /**
+ * Apaga os arquivos do usuário no bucket de anexos. O cascade do banco não
+ * alcança o Storage, e sem isto cada run deixaria arquivos no projeto de dev.
+ * Estrutura: {userId}/{maintenanceId}/{arquivo}.
+ */
+export async function deleteAttachmentFiles(
+  admin: SupabaseClient,
+  userId: string
+): Promise<void> {
+  const bucket = admin.storage.from("maintenance-attachments");
+  const { data: pastas, error } = await comRetry("listar anexos", () =>
+    bucket.list(userId, { limit: 1000 })
+  );
+  if (error) throw new Error(`Falha ao listar anexos: ${error.message}`);
+
+  const caminhos: string[] = [];
+  for (const pasta of pastas ?? []) {
+    const { data: arquivos } = await comRetry("listar anexos", () =>
+      bucket.list(`${userId}/${pasta.name}`, { limit: 1000 })
+    );
+    for (const arquivo of arquivos ?? []) {
+      caminhos.push(`${userId}/${pasta.name}/${arquivo.name}`);
+    }
+  }
+  if (caminhos.length === 0) return;
+
+  const { error: erroRemocao } = await comRetry("apagar anexos", () =>
+    bucket.remove(caminhos)
+  );
+  if (erroRemocao) {
+    throw new Error(`Falha ao apagar anexos: ${erroRemocao.message}`);
+  }
+}
+
+/**
  * Apaga o usuário e, em cascata, tudo dele: profiles.id referencia
  * auth.users ON DELETE CASCADE, e vehicles/refuels/upgrade_interests/
- * maintenances cascateiam de profiles(id).
+ * maintenances/maintenance_attachments cascateiam de profiles(id). Os
+ * arquivos do Storage saem antes, à parte.
  */
 export async function deleteTestUser(
   admin: SupabaseClient,
   userId: string
 ): Promise<void> {
+  await deleteAttachmentFiles(admin, userId);
   const { error } = await comRetry("apagar usuário", () =>
     admin.auth.admin.deleteUser(userId)
   );

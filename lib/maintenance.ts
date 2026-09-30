@@ -1,4 +1,8 @@
 import { Droplet, Circle, Wrench, type LucideIcon } from "lucide-react";
+import {
+  normalizeAttachment,
+  type MaintenanceAttachment,
+} from "@/lib/maintenance-attachments";
 
 export type MaintenanceType = "oil_change" | "tire_change" | "general_inspection";
 
@@ -56,6 +60,7 @@ export type Maintenance = {
   notes: string | null;
   reminders: MaintenanceReminders | null;
   created_at: string;
+  attachments: MaintenanceAttachment[];
 };
 
 export type MaintenanceAlertStatus = "none" | "upcoming" | "overdue";
@@ -116,6 +121,18 @@ export function normalizeMaintenance(raw: unknown): Maintenance | null {
       ? (r.reminders as MaintenanceReminders)
       : null;
 
+  // Vem do embed `maintenance_attachments(*)`, ou de `attachments` no cache
+  // local. Cache antigo não tem nenhum dos dois: lista vazia.
+  const rawAttachments = Array.isArray(r.maintenance_attachments)
+    ? r.maintenance_attachments
+    : Array.isArray(r.attachments)
+      ? r.attachments
+      : [];
+  const attachments = rawAttachments
+    .map(normalizeAttachment)
+    .filter((a): a is MaintenanceAttachment => a !== null)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+
   return {
     id: r.id,
     vehicle_id: r.vehicle_id,
@@ -127,6 +144,7 @@ export function normalizeMaintenance(raw: unknown): Maintenance | null {
     notes,
     reminders,
     created_at: r.created_at,
+    attachments,
   };
 }
 

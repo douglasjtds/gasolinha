@@ -4,9 +4,13 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { UpsellScreen } from "@/components/upsell-screen";
-import { MaintenanceForm } from "@/components/maintenance-form";
+import {
+  MaintenanceForm,
+  type AttachmentChanges,
+} from "@/components/maintenance-form";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import type { ParsedMaintenance } from "@/lib/maintenance";
+import { uploadAttachments } from "@/lib/maintenance-attachments";
 import { LoadErrorState } from "@/components/load-error";
 import {
   SUBMIT_OFFLINE_MESSAGE,
@@ -128,8 +132,9 @@ export default function NewMaintenancePage() {
   }, [vehicleId, router, attempt]);
 
   const handleSubmit = async (
-    values: ParsedMaintenance
-  ): Promise<{ error?: string }> => {
+    values: ParsedMaintenance,
+    { newFiles }: AttachmentChanges
+  ): Promise<{ error?: string; warning?: string }> => {
     const supabase = createClient();
     let user;
     let count: number;
@@ -168,7 +173,9 @@ export default function NewMaintenancePage() {
       shop: values.shop,
       notes: values.notes,
       reminders: values.reminders,
-    });
+    })
+      .select("id")
+      .single();
 
     const insertError = insertRes.error;
     if (insertError) {
@@ -181,6 +188,20 @@ export default function NewMaintenancePage() {
         };
       }
       return { error: "Erro ao registrar manutenção. Tente novamente." };
+    }
+
+    // A manutenção já está salva: falha de anexo vira aviso, não erro — senão
+    // um novo envio duplicaria o registro.
+    const { failed } = await uploadAttachments(
+      supabase,
+      user.id,
+      insertRes.data.id,
+      newFiles
+    );
+    if (failed > 0) {
+      return {
+        warning: `Manutenção salva, mas ${failed} anexo(s) não foram enviados. Tente de novo em Editar.`,
+      };
     }
 
     return {};
