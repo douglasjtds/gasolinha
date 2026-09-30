@@ -65,6 +65,26 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   users.pro.vehicleId = await seedVehicle(admin, users.pro.id);
   await seedRefuels(admin, users.pro.id, users.pro.vehicleId, 1);
 
+  // pro com histórico acima do limite do free (5) — é a forma exata do
+  // incidente: quando a consulta de profiles falha e o plano vira "free", a
+  // contagem já passou de 5 e a tela de upsell aparece para quem assina.
+  // Separado do usuário "pro" de propósito: paid-plans.spec.ts afirma
+  // "1 registros" naquele, e os specs rodam em paralelo.
+  users.proComHistorico = await createTestUser(admin, "proComHistorico", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.proComHistorico.vehicleId = await seedVehicle(
+    admin,
+    users.proComHistorico.id
+  );
+  await seedRefuels(
+    admin,
+    users.proComHistorico.id,
+    users.proComHistorico.vehicleId,
+    6
+  );
+
   // free, 1 carro sem GNV + 1 abastecimento base — aviso e abastecimento GNV
   users.gnv = await createTestUser(admin, "gnv");
   users.gnv.vehicleId = await seedVehicle(admin, users.gnv.id);

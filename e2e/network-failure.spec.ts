@@ -124,4 +124,70 @@ test.describe("rede instável — assinante", () => {
       })
     ).toHaveCount(0);
   });
+
+});
+
+/**
+ * Assinante cujo histórico já passou do limite do plano free.
+ *
+ * Usuário próprio, e não o "pro": o login precisa ser o dono do veículo, senão
+ * a RLS esconde o veículo, a página redireciona para o dashboard e o teste
+ * passa medindo a tela errada.
+ */
+test.describe("rede instável — assinante acima do limite free", () => {
+  test.use({ storageState: storageStatePath("proComHistorico") });
+
+  /**
+   * A tela do relato em produção: assinante Pro com 67 abastecimentos vendo
+   * "Seu plano Grátis permite 5 abastecimentos por veículo — 67 de 5".
+   */
+  test("perfil que falha não vira plano free na tela de abastecimento", async ({
+    page,
+  }) => {
+    const { proComHistorico } = loadUsers();
+    await page.route("**/rest/v1/profiles**", (route) => route.abort("failed"));
+
+    await page.goto(`/vehicles/${proComHistorico.vehicleId}/refuel/new`);
+
+    await expect(page.getByRole("heading", { name: ERRO_TITULO })).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Você atingiu o limite de abastecimentos",
+      })
+    ).toHaveCount(0);
+  });
+
+  /**
+   * Coluna que o código pede e o banco não tem.
+   *
+   * Foi assim que o incidente aconteceu de verdade: o deploy levou o código que
+   * seleciona "plan, plan_expires_at" antes de add_billing.sql rodar em
+   * produção, o PostgREST recusou o select inteiro com 42703, e o fallback
+   * silencioso traduziu isso em plano free para todo assinante. Diferente da
+   * queda de rede, aqui a resposta CHEGA — e com status 400, não 0.
+   */
+  test("erro de schema no perfil também não vira plano free", async ({
+    page,
+  }) => {
+    const { proComHistorico } = loadUsers();
+    await page.route("**/rest/v1/profiles**", (route) =>
+      route.fulfill({
+        status: 400,
+        contentType: "application/json",
+        body: JSON.stringify({
+          code: "42703",
+          message: 'column profiles.plan_expires_at does not exist',
+        }),
+      })
+    );
+
+    await page.goto(`/vehicles/${proComHistorico.vehicleId}/refuel/new`);
+
+    await expect(page.getByRole("heading", { name: ERRO_TITULO })).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        name: "Você atingiu o limite de abastecimentos",
+      })
+    ).toHaveCount(0);
+  });
 });
