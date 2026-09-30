@@ -6,6 +6,10 @@ import {
   storageStatePath,
 } from "./helpers/admin";
 
+// Serial: os testes compartilham o usuário free, e um veículo criado por um
+// deles manda os outros para o upsell de limite.
+test.describe.configure({ mode: "serial" });
+
 test.describe("cadastro de veículo", () => {
   test.use({ storageState: storageStatePath("novo") });
 
@@ -54,5 +58,18 @@ test.describe("cadastro de veículo", () => {
     await expect(page).toHaveURL(/\/dashboard/);
     await expect(page.getByRole("heading", { name: "Argo 1.0" })).toBeVisible();
     await expect(page.getByText("Carro · Gasolina, Etanol")).toBeVisible();
+  });
+
+  test("moto não aceita GNV; carro aceita", async ({ page }) => {
+    await page.goto("/vehicles/new");
+    await expect(
+      page.getByRole("button", { name: "Cadastrar veículo" })
+    ).toBeVisible();
+
+    await page.getByTestId("vehicle-type-motorcycle").click();
+    await expect(page.getByTestId("fuel-cng").getByRole("checkbox")).toBeDisabled();
+
+    await page.getByTestId("vehicle-type-car").click();
+    await expect(page.getByTestId("fuel-cng").getByRole("checkbox")).toBeEnabled();
   });
 });

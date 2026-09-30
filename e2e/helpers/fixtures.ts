@@ -17,6 +17,8 @@ import { test as base, expect } from "@playwright/test";
  *    run começaria em "parcial" e os campos seriam outros.
  * 3. O banner de instalação do PWA pode cobrir conteúdo; marcá-lo como
  *    dispensado tira ele do caminho.
+ * 4. O aviso de novidade do GNV idem. Ele fica dispensado por padrão; o spec
+ *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -25,9 +27,10 @@ import { test as base, expect } from "@playwright/test";
  * Anexar console, pageerror e requisições falhas ao relatório transforma esse
  * tipo de falha em algo diagnosticável sem ter que reproduzir.
  */
-export const test = base.extend<{ preparedPage: void }>({
+export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>({
+  hideGnvNotice: [true, { option: true }],
   preparedPage: [
-    async ({ context, page }, use, testInfo) => {
+    async ({ context, page, hideGnvNotice }, use, testInfo) => {
       const problemas: string[] = [];
 
       page.on("pageerror", (erro) => {
@@ -56,7 +59,7 @@ export const test = base.extend<{ preparedPage: void }>({
         }
       });
 
-      await context.addInitScript(() => {
+      await context.addInitScript((esconderAvisoGnv) => {
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -72,10 +75,16 @@ export const test = base.extend<{ preparedPage: void }>({
             "gasolinha:install-prompt-dismissed",
             String(Date.now())
           );
+          if (esconderAvisoGnv) {
+            window.localStorage.setItem(
+              "gasolinha:gnv-notice-done",
+              String(Date.now())
+            );
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      });
+      }, hideGnvNotice);
 
       await use();
 

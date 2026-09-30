@@ -4,6 +4,7 @@ import {
   calculateDerivedFields,
   getRecalculationAfterDelete,
   getAvgMonthlySpending,
+  getAvgConsumption,
 } from "@/lib/refuel-calculations";
 
 function refuel(id: string, odometer: number, liters = 40, total_cost = 240) {
@@ -105,5 +106,32 @@ describe("getAvgMonthlySpending", () => {
     ]);
 
     assert.deepEqual(resultado, { value: 100, monthsCount: 2 });
+  });
+});
+
+describe("getAvgConsumption", () => {
+  test("separa a média de líquidos da média de GNV", () => {
+    const resultado = getAvgConsumption([
+      { fuel_type: "gasoline", km_per_liter: 10 },
+      { fuel_type: "ethanol", km_per_liter: "8" },
+      { fuel_type: "cng", km_per_liter: 13 },
+      { fuel_type: "cng", km_per_liter: 15 },
+      { fuel_type: "gasoline", km_per_liter: null },
+    ]);
+    assert.deepEqual(resultado, { perLiter: 9, perCubicMeter: 14 });
+  });
+
+  test("só GNV deixa a média por litro nula", () => {
+    assert.deepEqual(
+      getAvgConsumption([{ fuel_type: "cng", km_per_liter: 12 }]),
+      { perLiter: null, perCubicMeter: 12 }
+    );
+  });
+
+  test("sem km/L calculado, as duas médias são nulas", () => {
+    assert.deepEqual(
+      getAvgConsumption([{ fuel_type: "gasoline", km_per_liter: null }]),
+      { perLiter: null, perCubicMeter: null }
+    );
   });
 });

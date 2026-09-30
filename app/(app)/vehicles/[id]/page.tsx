@@ -22,8 +22,11 @@ import {
 import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
 import {
   getRecalculationAfterDelete,
+  getAvgConsumption,
   getAvgMonthlySpending,
 } from "@/lib/refuel-calculations";
+import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
+import { AvgConsumption } from "@/components/avg-consumption";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
@@ -98,15 +101,6 @@ const vehicleTypeLabel: Record<string, string> = {
   motorcycle: "Moto",
   truck: "Caminhão",
 };
-
-function fuelLabel(fuel: string): string {
-  const labels: Record<string, string> = {
-    gasoline: "Gasolina",
-    ethanol: "Etanol",
-    diesel: "Diesel",
-  };
-  return labels[fuel] || fuel;
-}
 
 type TabId = "refuels" | "maintenance";
 
@@ -415,11 +409,7 @@ export default function VehicleDetailPage() {
 
   const Icon = vehicleTypeIcon[vehicle.type] || Car;
 
-  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
-  const avgKmL =
-    withKmL.length > 0
-      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
-      : null;
+  const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
     getAvgMonthlySpending(refuels);
@@ -490,10 +480,11 @@ export default function VehicleDetailPage() {
           <Card size="sm">
             <CardContent className="text-center">
               <Gauge className="size-4 text-primary mx-auto mb-1" />
-              <p className="text-lg font-bold tabular-nums">
-                {avgKmL !== null ? avgKmL.toFixed(1) : "—"}
-              </p>
-              <p className="text-[11px] text-muted-foreground">km/L médio</p>
+              <AvgConsumption
+                {...avgConsumption}
+                valueClassName="text-lg font-bold tabular-nums"
+                labelClassName="text-[11px] text-muted-foreground"
+              />
             </CardContent>
           </Card>
           <Card size="sm">
@@ -692,7 +683,8 @@ export default function VehicleDetailPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium tabular-nums">
-                              {Number(refuel.liters).toFixed(1)}L
+                              {Number(refuel.liters).toFixed(1)}
+                              {fuelUnit(refuel.fuel_type)}
                             </p>
                             <span className="text-muted-foreground">·</span>
                             <p className="text-sm text-muted-foreground tabular-nums">
@@ -732,7 +724,7 @@ export default function VehicleDetailPage() {
                                 {Number(refuel.km_per_liter).toFixed(1)}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                km/L
+                                km/{fuelUnit(refuel.fuel_type)}
                               </p>
                             </>
                           ) : (
@@ -1056,9 +1048,12 @@ export default function VehicleDetailPage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">Litros</p>
+                <p className="text-xs text-muted-foreground">
+                  {isGasFuel(detailTarget.fuel_type) ? "Metros cúbicos" : "Litros"}
+                </p>
                 <p className="font-medium tabular-nums">
-                  {Number(detailTarget.liters).toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L
+                  {Number(detailTarget.liters).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}{" "}
+                  {fuelUnit(detailTarget.fuel_type)}
                 </p>
               </div>
 
@@ -1070,7 +1065,9 @@ export default function VehicleDetailPage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">Preço por litro</p>
+                <p className="text-xs text-muted-foreground">
+                  {isGasFuel(detailTarget.fuel_type) ? "Preço por m³" : "Preço por litro"}
+                </p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.price_per_liter !== null
                     ? formatBRL(detailTarget.price_per_liter)
@@ -1091,7 +1088,7 @@ export default function VehicleDetailPage() {
                 <p className="text-xs text-muted-foreground">Consumo</p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.km_per_liter !== null
-                    ? `${Number(detailTarget.km_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/L`
+                    ? `${Number(detailTarget.km_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/${fuelUnit(detailTarget.fuel_type)}`
                     : "Base"}
                 </p>
               </div>

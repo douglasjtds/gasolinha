@@ -28,7 +28,11 @@ import {
   isNetworkFailure,
   getCurrentUser,
 } from "@/lib/supabase-result";
-import { FUEL_DEFAULTS_BY_TYPE, isFuelDisallowed } from "@/lib/fuel-rules";
+import {
+  FUEL_DEFAULTS_BY_TYPE,
+  FUEL_OPTIONS,
+  isFuelDisallowed,
+} from "@/lib/fuel-rules";
 import { buildYearOptions } from "@/lib/vehicle-years";
 
 const YEAR_OPTIONS = buildYearOptions();
@@ -37,12 +41,6 @@ const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
   { value: "motorcycle", label: "Moto", icon: Bike },
   { value: "truck", label: "Caminhão", icon: Truck },
-] as const;
-
-const fuelOptions = [
-  { value: "gasoline", label: "Gasolina" },
-  { value: "ethanol", label: "Etanol" },
-  { value: "diesel", label: "Diesel" },
 ] as const;
 
 export default function NewVehiclePage() {
@@ -389,7 +387,7 @@ export default function NewVehiclePage() {
               Combustíveis aceitos
             </Label>
             <div className="space-y-3">
-              {fuelOptions.map((fuel) => {
+              {FUEL_OPTIONS.map((fuel) => {
                 const disabled = isFuelDisallowed(type, fuel.value);
                 return (
                   <label

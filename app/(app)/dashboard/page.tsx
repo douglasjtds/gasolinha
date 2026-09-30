@@ -20,7 +20,13 @@ import { PlanStatusCard } from "@/components/plan-status-card";
 import { RenewalBanner } from "@/components/renewal-banner";
 import { readCache, writeCache } from "@/lib/offline-cache";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
-import { getAvgMonthlySpending } from "@/lib/refuel-calculations";
+import {
+  getAvgConsumption,
+  getAvgMonthlySpending,
+} from "@/lib/refuel-calculations";
+import { fuelLabel } from "@/lib/fuel-rules";
+import { AvgConsumption } from "@/components/avg-consumption";
+import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
 import { InfoPopover } from "@/components/info-popover";
 import { LoadErrorState } from "@/components/load-error";
 import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
@@ -71,15 +77,6 @@ const vehicleTypeLabel: Record<string, string> = {
   truck: "Caminhão",
 };
 
-function fuelLabel(fuel: string): string {
-  const labels: Record<string, string> = {
-    gasoline: "Gasolina",
-    ethanol: "Etanol",
-    diesel: "Diesel",
-  };
-  return labels[fuel] || fuel;
-}
-
 function getVehicleStats(refuels: Refuel[]) {
   if (refuels.length === 0) return null;
 
@@ -90,16 +87,12 @@ function getVehicleStats(refuels: Refuel[]) {
   );
   const lastRefuel = sorted[0];
 
-  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
-  const avgKmL =
-    withKmL.length > 0
-      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
-      : null;
+  const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
     getAvgMonthlySpending(refuels);
 
-  return { lastRefuel, avgKmL, avgMonthlySpending, monthsCount };
+  return { lastRefuel, avgConsumption, avgMonthlySpending, monthsCount };
 }
 
 export default function DashboardPage() {
@@ -228,6 +221,8 @@ export default function DashboardPage() {
     <div className="space-y-6">
       <InstallPromptBanner vehicleCount={vehicles.length} />
 
+      <GnvNoticeBanner vehicles={vehicles} />
+
       <RenewalBanner />
 
       <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
@@ -305,14 +300,11 @@ export default function DashboardPage() {
                         <div className="flex items-center justify-center gap-1 mb-1">
                           <Gauge className="size-3 text-secondary" />
                         </div>
-                        <p className="text-sm font-semibold tabular-nums">
-                          {stats.avgKmL !== null
-                            ? stats.avgKmL.toFixed(1)
-                            : "—"}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          km/L médio
-                        </p>
+                        <AvgConsumption
+                          {...stats.avgConsumption}
+                          valueClassName="text-sm font-semibold tabular-nums"
+                          labelClassName="text-[10px] text-muted-foreground"
+                        />
                       </div>
                       <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                         <div className="flex items-center justify-center gap-1 mb-1">

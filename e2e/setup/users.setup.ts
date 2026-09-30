@@ -5,6 +5,7 @@ import {
   createAdminClient,
   createTestUser,
   saveUsers,
+  seedRefuel,
   seedRefuels,
   seedVehicle,
   storageStatePath,
@@ -63,6 +64,11 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   });
   users.pro.vehicleId = await seedVehicle(admin, users.pro.id);
   await seedRefuels(admin, users.pro.id, users.pro.vehicleId, 1);
+
+  // free, 1 carro sem GNV + 1 abastecimento base — aviso e abastecimento GNV
+  users.gnv = await createTestUser(admin, "gnv");
+  users.gnv.vehicleId = await seedVehicle(admin, users.gnv.id);
+  await seedRefuel(admin, users.gnv.id, users.gnv.vehicleId);
 
   saveUsers(users);
 

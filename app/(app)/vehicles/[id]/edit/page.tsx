@@ -19,7 +19,8 @@ import {
 import { clearCache } from "@/lib/offline-cache";
 import { toast } from "sonner";
 import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
-import { isFuelDisallowed } from "@/lib/fuel-rules";
+import { FUEL_OPTIONS, isFuelDisallowed } from "@/lib/fuel-rules";
+import { markGnvNoticeDone } from "@/components/gnv-notice-banner";
 import { buildYearOptions } from "@/lib/vehicle-years";
 import { LoadErrorState } from "@/components/load-error";
 import {
@@ -36,12 +37,6 @@ const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
   { value: "motorcycle", label: "Moto", icon: Bike },
   { value: "truck", label: "Caminhão", icon: Truck },
-] as const;
-
-const fuelOptions = [
-  { value: "gasoline", label: "Gasolina" },
-  { value: "ethanol", label: "Etanol" },
-  { value: "diesel", label: "Diesel" },
 ] as const;
 
 export default function EditVehiclePage() {
@@ -206,6 +201,8 @@ export default function EditVehiclePage() {
 
     // Invalidate caches so dashboard and detail page show fresh data
     clearCache("gasolinha:cache:");
+    // Editar qualquer veículo encerra o aviso de novidade do GNV.
+    markGnvNoticeDone();
 
     toast.success("Veículo atualizado!");
     router.push(`/vehicles/${vehicleId}`);
@@ -385,7 +382,7 @@ export default function EditVehiclePage() {
               Combustíveis aceitos
             </Label>
             <div className="space-y-3">
-              {fuelOptions.map((fuel) => {
+              {FUEL_OPTIONS.map((fuel) => {
                 const isChecked = fuelTypes.includes(fuel.value);
                 const isLocked = isChecked && usedFuelTypes.has(fuel.value);
                 const isDisallowed =
@@ -394,6 +391,7 @@ export default function EditVehiclePage() {
                 return (
                   <div key={fuel.value}>
                     <label
+                      data-testid={`fuel-${fuel.value}`}
                       className={`flex items-center gap-3 ${
                         isDisabled ? "cursor-not-allowed" : "cursor-pointer"
                       } ${isDisallowed ? "opacity-40" : ""}`}

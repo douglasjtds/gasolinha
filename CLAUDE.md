@@ -53,6 +53,7 @@ Browser/PWA → Next.js App Router (mostly client components) → Supabase (Auth
 - `profiles` — auto-created on signup via DB trigger, linked to `auth.users`
 - `vehicles` — per user; limit per plan (see below)
 - `refuels` — odometer/liters/cost/fuel type; `km_per_liter` calculated from 2nd refuel onward
+  - GNV is stored as `fuel_type = 'cng'`; for those rows `liters` holds m³ and `km_per_liter`/`price_per_liter` hold km/m³ and R$/m³. Averages never mix the two units — see `getAvgConsumption` in `lib/refuel-calculations.ts` and the helpers in `lib/fuel-rules.ts`.
 - `upgrade_interests` — legacy waitlist, still used while billing is disabled
 - `subscriptions` / `payments` / `webhook_events` — billing (§8); client has SELECT only
 

@@ -1,3 +1,5 @@
+import { isGasFuel } from "@/lib/fuel-rules";
+
 type RefuelForCalc = {
   id: string;
   odometer: number;
@@ -82,4 +84,19 @@ export function getAvgMonthlySpending(
   const months = new Set(refuels.map((r) => r.date.slice(0, 7)));
   const total = refuels.reduce((sum, r) => sum + Number(r.total_cost), 0);
   return { value: total / months.size, monthsCount: months.size };
+}
+
+// km/L e km/m³ não podem ser somados na mesma média: GNV entra à parte.
+export function getAvgConsumption(
+  refuels: Array<{ fuel_type: string; km_per_liter: number | string | null }>
+): { perLiter: number | null; perCubicMeter: number | null } {
+  const avg = (values: number[]) =>
+    values.length > 0 ? values.reduce((a, b) => a + b, 0) / values.length : null;
+  const liquid: number[] = [];
+  const gas: number[] = [];
+  for (const r of refuels) {
+    if (r.km_per_liter === null) continue;
+    (isGasFuel(r.fuel_type) ? gas : liquid).push(Number(r.km_per_liter));
+  }
+  return { perLiter: avg(liquid), perCubicMeter: avg(gas) };
 }

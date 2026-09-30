@@ -23,6 +23,7 @@ import {
 } from "@/lib/supabase-result";
 import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
+import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 
 type Vehicle = {
   id: string;
@@ -36,10 +37,12 @@ type PreviousRefuel = {
   odometer: number;
 };
 
-const fuelLabels: Record<string, string> = {
-  gasoline: "Gasolina",
-  ethanol: "Etanol",
-  diesel: "Diesel",
+// O RadioGroup tem no máximo 4 opções; classe dinâmica (`grid-cols-${n}`)
+// não é gerada pelo Tailwind, então o mapa precisa ser estático.
+const FUEL_GRID_COLS: Record<number, string> = {
+  2: "grid-cols-2",
+  3: "grid-cols-3",
+  4: "grid-cols-2",
 };
 
 type OdometerMode = "total" | "partial";
@@ -240,7 +243,11 @@ export default function NewRefuelPage() {
     const costVal = toNumber(totalCost);
 
     if (!litersVal || litersVal <= 0) {
-      setError("Informe a quantidade de litros.");
+      setError(
+        isGasFuel(fuelType)
+          ? "Informe a quantidade de m³."
+          : "Informe a quantidade de litros."
+      );
       return;
     }
     if (!costVal || costVal <= 0) {
@@ -526,7 +533,7 @@ export default function NewRefuelPage() {
               htmlFor="liters"
               className="text-xs font-medium text-muted-foreground mb-1.5"
             >
-              Litros abastecidos
+              {isGasFuel(fuelType) ? "m³ abastecidos" : "Litros abastecidos"}
             </Label>
             <Input
               id="liters"
@@ -548,7 +555,7 @@ export default function NewRefuelPage() {
               <RadioGroup
                 value={fuelType}
                 onValueChange={setFuelType}
-                className={`grid grid-cols-${vehicle.fuel_types.length} gap-3`}
+                className={`grid ${FUEL_GRID_COLS[vehicle.fuel_types.length] ?? "grid-cols-2"} gap-3`}
               >
                 {vehicle.fuel_types.map((fuel) => {
                   const isSelected = fuelType === fuel;
@@ -563,7 +570,7 @@ export default function NewRefuelPage() {
                       }`}
                     >
                       <RadioGroupItem value={fuel} className="sr-only" />
-                      {fuelLabels[fuel] || fuel}
+                      {fuelLabel(fuel)}
                     </label>
                   );
                 })}
@@ -623,7 +630,9 @@ export default function NewRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {previewKmL.toFixed(1)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">km/L</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      km/{fuelUnit(fuelType)}
+                    </p>
                   </div>
                 )}
                 {previewKmDriven !== null && (
@@ -639,7 +648,9 @@ export default function NewRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {formatBRL(previewPricePerLiter)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">por litro</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {isGasFuel(fuelType) ? "por m³" : "por litro"}
+                    </p>
                   </div>
                 )}
               </div>
