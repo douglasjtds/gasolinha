@@ -512,7 +512,7 @@ export default function VehicleDetailPage() {
                   ? totalKm.toLocaleString("pt-BR")
                   : "—"}
               </p>
-              <p className="text-[11px] text-muted-foreground">km rodados</p>
+              <p className="text-[11px] text-muted-foreground">km registrados</p>
             </CardContent>
           </Card>
         </div>
