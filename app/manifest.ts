@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "Gasolinha",
     description:
       "Registre abastecimentos e acompanhe o consumo km/L dos seus veículos.",
-    start_url: "/",
+    start_url: "/dashboard",
     display: "standalone",
     background_color: "#FFFFFF",
     theme_color: "#DD1D21",

@@ -10,6 +10,7 @@ import { Pricing } from "@/components/landing/pricing";
 import { FAQ } from "@/components/landing/faq";
 import { CTAFinal } from "@/components/landing/cta-final";
 import { Footer } from "@/components/landing/footer";
+import { PwaRedirect } from "@/components/pwa-redirect";
 
 export const metadata: Metadata = {
   title: "Gasolinha | Controle de Combustível Simples e Gratuito",
@@ -28,6 +29,7 @@ export const metadata: Metadata = {
 export default function Home() {
   return (
     <>
+      <PwaRedirect />
       <Header />
       <main>
         <Hero />

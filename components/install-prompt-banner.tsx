@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Plus, Share, Smartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { getIsStandalone } from "@/lib/pwa";
 import {
   Dialog,
   DialogContent,
@@ -107,12 +108,6 @@ function noopSubscribe() {
 
 function getIsIOS(): boolean {
   return /iPhone|iPad|iPod/.test(navigator.userAgent);
-}
-
-function getIsStandalone(): boolean {
-  if (window.matchMedia("(display-mode: standalone)").matches) return true;
-  const nav = navigator as unknown as { standalone?: boolean };
-  return nav.standalone === true;
 }
 
 function getIsMobile(): boolean {
