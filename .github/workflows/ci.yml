@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+
+# Um push logo depois de outro cancela a execução anterior do mesmo branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, tipos e testes unitários
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # O runner de teste roda .test.ts direto, por type stripping nativo.
+          # Precisa de Node >= 22.18 (ver "engines" no package.json).
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      - run: npx tsc --noEmit
+
+      # Testes unitários: só função pura, sem banco, servidor ou segredo.
+      # O e2e (npm run test:e2e) fica de fora de propósito — precisa de
+      # SUPABASE_SERVICE_ROLE_KEY e de um Supabase de pé.
+      - run: npm test

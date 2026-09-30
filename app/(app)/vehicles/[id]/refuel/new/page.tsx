@@ -11,9 +11,19 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
+import { LoadErrorState } from "@/components/load-error";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  countOrThrow,
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
+import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 
 type Vehicle = {
   id: string;
@@ -27,10 +37,12 @@ type PreviousRefuel = {
   odometer: number;
 };
 
-const fuelLabels: Record<string, string> = {
-  gasoline: "Gasolina",
-  ethanol: "Etanol",
-  diesel: "Diesel",
+// O RadioGroup tem no máximo 4 opções; classe dinâmica (`grid-cols-${n}`)
+// não é gerada pelo Tailwind, então o mapa precisa ser estático.
+const FUEL_GRID_COLS: Record<number, string> = {
+  2: "grid-cols-2",
+  3: "grid-cols-3",
+  4: "grid-cols-2",
 };
 
 type OdometerMode = "total" | "partial";
@@ -46,6 +58,8 @@ export default function NewRefuelPage() {
   const [previousRefuel, setPreviousRefuel] = useState<PreviousRefuel | null>(null);
   const [refuelCount, setRefuelCount] = useState(0);
   const [checkingLimit, setCheckingLimit] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [limitReached, setLimitReached] = useState(false);
   const [plan, setPlan] = useState<Plan>("free");
 
@@ -97,83 +111,106 @@ export default function NewRefuelPage() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
-      }
+      setLoadError(false);
+      setCheckingLimit(true);
 
-      // Fetch vehicle, previous refuel, refuel count (for this vehicle),
-      // and user plan in parallel
-      const [vehicleRes, prevRefuelRes, countRes, profileRes] =
-        await Promise.all([
-          supabase
-            .from("vehicles")
-            .select("id, model, nickname, type, fuel_types")
-            .eq("id", vehicleId)
-            .eq("user_id", user.id)
-            .single(),
-          supabase
-            .from("refuels")
-            .select("odometer")
-            .eq("vehicle_id", vehicleId)
-            .order("odometer", { ascending: false })
-            .limit(1),
-          supabase
-            .from("refuels")
-            .select("*", { count: "exact", head: true })
-            .eq("vehicle_id", vehicleId),
-          supabase
-            .from("profiles")
-            .select("plan, plan_expires_at")
-            .eq("id", user.id)
-            .single(),
-        ]);
+      try {
+        const supabase = createClient();
+        // Falha de rede aqui é LoadError, não "deslogado" — ver
+        // lib/supabase-result.ts.
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
 
-      if (!vehicleRes.data) {
-        router.push("/dashboard");
-        return;
-      }
+        // Fetch vehicle, previous refuel, refuel count (for this vehicle),
+        // and user plan in parallel
+        const [vehicleRes, prevRefuelRes, countRes, profileRes] =
+          await Promise.all([
+            supabase
+              .from("vehicles")
+              .select("id, model, nickname, type, fuel_types")
+              .eq("id", vehicleId)
+              .eq("user_id", user.id)
+              .single(),
+            supabase
+              .from("refuels")
+              .select("odometer")
+              .eq("vehicle_id", vehicleId)
+              .order("odometer", { ascending: false })
+              .limit(1),
+            supabase
+              .from("refuels")
+              .select("*", { count: "exact", head: true })
+              .eq("vehicle_id", vehicleId),
+            supabase
+              .from("profiles")
+              .select("plan, plan_expires_at")
+              .eq("id", user.id)
+              .single(),
+          ]);
 
-      setVehicle(vehicleRes.data);
+        // Só PGRST116 é "não existe". Queda de rede vira LoadError, em vez de
+        // redirecionar em silêncio para o dashboard.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        if (!vehicleData) {
+          router.push("/dashboard");
+          return;
+        }
 
-      if (prevRefuelRes.data && prevRefuelRes.data.length > 0) {
-        setPreviousRefuel(prevRefuelRes.data[0]);
-        // Apply saved mode preference only when partial mode is meaningful
-        if (typeof window !== "undefined") {
-          const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
-          if (savedMode === "partial" || savedMode === "total") {
-            setOdometerMode(savedMode);
+        // Obrigatórios: sem o anterior, o km/L não é calculado; sem a contagem
+        // e o perfil, um assinante cai no plano free e vê tela de upgrade.
+        const prevRefuels = dataOrThrow(prevRefuelRes);
+        const count = countOrThrow(countRes);
+        const profile = dataOrThrow(profileRes);
+
+        if (cancelled) return;
+
+        setVehicle(vehicleData);
+
+        if (prevRefuels.length > 0) {
+          setPreviousRefuel(prevRefuels[0]);
+          // Apply saved mode preference only when partial mode is meaningful
+          if (typeof window !== "undefined") {
+            const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
+            if (savedMode === "partial" || savedMode === "total") {
+              setOdometerMode(savedMode);
+            }
           }
         }
+
+        const userPlan: Plan = getEffectivePlan(
+          profile.plan,
+          profile.plan_expires_at
+        );
+        setRefuelCount(count);
+        setPlan(userPlan);
+
+        const limit = PLANS[userPlan].refuelLimitPerVehicle;
+        setLimitReached(!isUnlimited(limit) && count >= limit);
+
+        // Pre-select fuel type if vehicle only accepts one
+        if (vehicleData.fuel_types.length === 1) {
+          setFuelType(vehicleData.fuel_types[0]);
+        }
+
+        setCheckingLimit(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setCheckingLimit(false);
       }
-
-      const count = countRes.count ?? 0;
-      const userPlan: Plan = getEffectivePlan(
-        profileRes.data?.plan,
-        profileRes.data?.plan_expires_at
-      );
-      setRefuelCount(count);
-      setPlan(userPlan);
-
-      const limit = PLANS[userPlan].refuelLimitPerVehicle;
-      if (!isUnlimited(limit) && count >= limit) {
-        setLimitReached(true);
-      }
-
-      // Pre-select fuel type if vehicle only accepts one
-      if (vehicleRes.data.fuel_types.length === 1) {
-        setFuelType(vehicleRes.data.fuel_types[0]);
-      }
-
-      setCheckingLimit(false);
     }
+
     fetchData();
-  }, [vehicleId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, router, attempt]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,7 +243,11 @@ export default function NewRefuelPage() {
     const costVal = toNumber(totalCost);
 
     if (!litersVal || litersVal <= 0) {
-      setError("Informe a quantidade de litros.");
+      setError(
+        isGasFuel(fuelType)
+          ? "Informe a quantidade de m³."
+          : "Informe a quantidade de litros."
+      );
       return;
     }
     if (!costVal || costVal <= 0) {
@@ -229,22 +270,31 @@ export default function NewRefuelPage() {
     setLoading(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      router.push("/login");
+    let user;
+    let count: number;
+    try {
+      user = await getCurrentUser(supabase);
+      if (!user) {
+        router.push("/login");
+        return;
+      }
+
+      // Double-check limit (per vehicle)
+      count = countOrThrow(
+        await supabase
+          .from("refuels")
+          .select("*", { count: "exact", head: true })
+          .eq("vehicle_id", vehicleId)
+      );
+    } catch {
+      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      setError(SUBMIT_OFFLINE_MESSAGE);
+      setLoading(false);
       return;
     }
 
-    // Double-check limit (per vehicle)
-    const { count } = await supabase
-      .from("refuels")
-      .select("*", { count: "exact", head: true })
-      .eq("vehicle_id", vehicleId);
-
     const limit = PLANS[plan].refuelLimitPerVehicle;
-    if (!isUnlimited(limit) && count !== null && count >= limit) {
+    if (!isUnlimited(limit) && count >= limit) {
       setError(
         `Limite de abastecimentos atingido no plano ${PLANS[plan].name}.`
       );
@@ -262,7 +312,7 @@ export default function NewRefuelPage() {
       kmPerLiter = kmDriven / litersVal;
     }
 
-    const { error: insertError } = await supabase.from("refuels").insert({
+    const insertRes = await supabase.from("refuels").insert({
       vehicle_id: vehicleId,
       user_id: user.id,
       odometer: odoVal,
@@ -276,8 +326,11 @@ export default function NewRefuelPage() {
       date,
     });
 
+    const insertError = insertRes.error;
     if (insertError) {
-      if (insertError.message?.includes("refuel_limit_reached")) {
+      if (isNetworkFailure(insertRes)) {
+        setError(SUBMIT_OFFLINE_MESSAGE);
+      } else if (insertError.message?.includes("refuel_limit_reached")) {
         setError(
           `Limite de abastecimentos atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
         );
@@ -291,6 +344,10 @@ export default function NewRefuelPage() {
     toast.success("Abastecimento registrado!");
     router.push(`/vehicles/${vehicleId}`);
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (checkingLimit) {
     return (
@@ -476,7 +533,7 @@ export default function NewRefuelPage() {
               htmlFor="liters"
               className="text-xs font-medium text-muted-foreground mb-1.5"
             >
-              Litros abastecidos
+              {isGasFuel(fuelType) ? "m³ abastecidos" : "Litros abastecidos"}
             </Label>
             <Input
               id="liters"
@@ -498,7 +555,7 @@ export default function NewRefuelPage() {
               <RadioGroup
                 value={fuelType}
                 onValueChange={setFuelType}
-                className={`grid grid-cols-${vehicle.fuel_types.length} gap-3`}
+                className={`grid ${FUEL_GRID_COLS[vehicle.fuel_types.length] ?? "grid-cols-2"} gap-3`}
               >
                 {vehicle.fuel_types.map((fuel) => {
                   const isSelected = fuelType === fuel;
@@ -513,7 +570,7 @@ export default function NewRefuelPage() {
                       }`}
                     >
                       <RadioGroupItem value={fuel} className="sr-only" />
-                      {fuelLabels[fuel] || fuel}
+                      {fuelLabel(fuel)}
                     </label>
                   );
                 })}
@@ -573,7 +630,9 @@ export default function NewRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {previewKmL.toFixed(1)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">km/L</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      km/{fuelUnit(fuelType)}
+                    </p>
                   </div>
                 )}
                 {previewKmDriven !== null && (
@@ -589,7 +648,9 @@ export default function NewRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {formatBRL(previewPricePerLiter)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">por litro</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {isGasFuel(fuelType) ? "por m³" : "por litro"}
+                    </p>
                   </div>
                 )}
               </div>

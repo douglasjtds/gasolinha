@@ -106,7 +106,7 @@ No plano gratuito, o usuário pode cadastrar 1 veículo e fazer até 5 registros
 | Feature | Descrição | Prioridade | Versão |
 |---------|-----------|------------|--------|
 | Autenticação | Login via email/senha e Google OAuth (Supabase Auth) | Must have | MVP 1 |
-| Cadastro de veículos | Nome, tipo (carro/moto/outro), combustíveis aceitos (gasolina, etanol, diesel, flex) | Must have | MVP 1 |
+| Cadastro de veículos | Nome, tipo (carro/moto/outro), combustíveis aceitos (gasolina, etanol, diesel, GNV, flex). GNV é medido em m³ e tem consumo em km/m³, com média separada do km/L; não disponível para moto | Must have | MVP 1 |
 | Registro de abastecimento | Odômetro (km), litros, valor (R$), tipo de combustível (se veículo aceitar mais de um) | Must have | MVP 1 |
 | Cálculo automático de km/L | Baseado na diferença de odômetro entre registros consecutivos do mesmo veículo | Must have | MVP 1 |
 | Histórico por veículo | Lista cronológica de todos os abastecimentos com dados calculados | Must have | MVP 1 |

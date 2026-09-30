@@ -11,6 +11,8 @@ import { toast } from "sonner";
 import { PLANS, isUnlimited, getEffectivePlan, type Plan } from "@/lib/plans";
 import { BILLING_ENABLED } from "@/lib/billing-enabled";
 import { Crown, User } from "lucide-react";
+import { LoadErrorState } from "@/components/load-error";
+import { dataOrThrow, maybeOrThrow, getCurrentUser } from "@/lib/supabase-result";
 
 type SubscriptionInfo = {
   status: "pending" | "active" | "past_due" | "canceled";
@@ -44,6 +46,8 @@ export default function AccountPage() {
   const router = useRouter();
   const [data, setData] = useState<AccountData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [canceling, setCanceling] = useState(false);
 
   const handleCancel = async () => {
@@ -73,73 +77,96 @@ export default function AccountPage() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
+      setLoadError(false);
+      setLoading(true);
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const [profileRes, vehiclesRes, subscriptionRes] = await Promise.all([
+          supabase
+            .from("profiles")
+            .select("name, plan, plan_expires_at")
+            .eq("id", user.id)
+            .single(),
+          supabase
+            .from("vehicles")
+            .select("id, model, nickname, refuels(count)")
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .order("created_at", { ascending: true }),
+          supabase
+            .from("subscriptions")
+            .select("status, current_period_end")
+            .eq("user_id", user.id)
+            .maybeSingle(),
+        ]);
+
+        // Todos obrigatórios. Antes, um perfil que falhava mostrava plano
+        // Grátis e cards de upgrade para assinante; uma assinatura que falhava
+        // escondia a data de renovação e o botão de cancelar.
+        const profile = dataOrThrow(profileRes);
+        const vehicleRows = dataOrThrow(vehiclesRes);
+        // maybeSingle: sem assinatura é data null sem erro — resultado válido.
+        const subscription = maybeOrThrow(subscriptionRes);
+        if (cancelled) return;
+
+        // Plano efetivo, não profiles.plan cru: uma assinatura vencida ainda tem
+        // plan='pro' na linha, mas os triggers já aplicam free. A tela precisa
+        // mostrar o que vale de verdade.
+        const plan: Plan = getEffectivePlan(profile.plan, profile.plan_expires_at);
+
+        const vehicles: VehicleUsage[] = vehicleRows.map(
+          (v: {
+            id: string;
+            model: string;
+            nickname: string | null;
+            refuels: { count: number }[];
+          }) => ({
+            id: v.id,
+            model: v.model,
+            nickname: v.nickname,
+            refuelCount: v.refuels?.[0]?.count ?? 0,
+          })
+        );
+
+        setData({
+          name: profile.name || user.email || "",
+          email: user.email || "",
+          plan,
+          vehicles,
+          subscription: subscription
+            ? {
+                status: subscription.status,
+                currentPeriodEnd: subscription.current_period_end,
+              }
+            : null,
+        });
+        setLoading(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setLoading(false);
       }
-
-      const [profileRes, vehiclesRes, subscriptionRes] = await Promise.all([
-        supabase
-          .from("profiles")
-          .select("name, plan, plan_expires_at")
-          .eq("id", user.id)
-          .single(),
-        supabase
-          .from("vehicles")
-          .select("id, model, nickname, refuels(count)")
-          .eq("user_id", user.id)
-          .eq("is_active", true)
-          .order("created_at", { ascending: true }),
-        supabase
-          .from("subscriptions")
-          .select("status, current_period_end")
-          .eq("user_id", user.id)
-          .maybeSingle(),
-      ]);
-
-      // Plano efetivo, não profiles.plan cru: uma assinatura vencida ainda tem
-      // plan='pro' na linha, mas os triggers já aplicam free. A tela precisa
-      // mostrar o que vale de verdade.
-      const plan: Plan = getEffectivePlan(
-        profileRes.data?.plan,
-        profileRes.data?.plan_expires_at
-      );
-
-      const vehicles: VehicleUsage[] = (vehiclesRes.data ?? []).map(
-        (v: {
-          id: string;
-          model: string;
-          nickname: string | null;
-          refuels: { count: number }[];
-        }) => ({
-          id: v.id,
-          model: v.model,
-          nickname: v.nickname,
-          refuelCount: v.refuels?.[0]?.count ?? 0,
-        })
-      );
-
-      setData({
-        name: profileRes.data?.name || user.email || "",
-        email: user.email || "",
-        plan,
-        vehicles,
-        subscription: subscriptionRes.data
-          ? {
-              status: subscriptionRes.data.status,
-              currentPeriodEnd: subscriptionRes.data.current_period_end,
-            }
-          : null,
-      });
-      setLoading(false);
     }
+
     fetchData();
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [router, attempt]);
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (loading || !data) {
     return (

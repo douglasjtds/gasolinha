@@ -10,6 +10,13 @@ import {
   type MaintenanceFormValues,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 type Vehicle = {
   id: string;
@@ -27,54 +34,71 @@ export default function EditMaintenancePage() {
   const [initialValues, setInitialValues] =
     useState<MaintenanceFormValues | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
+      setLoadError(false);
+      setPageLoading(true);
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const [vehicleRes, maintenanceRes] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("id, model, nickname")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .single(),
+          supabase
+            .from("maintenances")
+            .select("*")
+            .eq("id", maintenanceId)
+            .eq("user_id", user.id)
+            .single(),
+        ]);
+
+        // Só PGRST116 é "não existe"; queda de rede vira LoadError.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        const raw = maybeOrThrow(maintenanceRes);
+        const normalized = raw ? normalizeMaintenance(raw) : null;
+
+        if (!vehicleData || !normalized) {
+          router.push(`/vehicles/${vehicleId}`);
+          return;
+        }
+        if (cancelled) return;
+
+        setVehicle(vehicleData);
+        setInitialValues(maintenanceToFormValues(normalized));
+        setPageLoading(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setPageLoading(false);
       }
-
-      const [vehicleRes, maintenanceRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("id, model, nickname")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .single(),
-        supabase
-          .from("maintenances")
-          .select("*")
-          .eq("id", maintenanceId)
-          .eq("user_id", user.id)
-          .single(),
-      ]);
-
-      const normalized = maintenanceRes.data
-        ? normalizeMaintenance(maintenanceRes.data)
-        : null;
-
-      if (!vehicleRes.data || !normalized) {
-        router.push(`/vehicles/${vehicleId}`);
-        return;
-      }
-
-      setVehicle(vehicleRes.data);
-      setInitialValues(maintenanceToFormValues(normalized));
-      setPageLoading(false);
     }
+
     fetchData();
-  }, [vehicleId, maintenanceId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, maintenanceId, router, attempt]);
 
   const handleSubmit = async (
     values: ParsedMaintenance
   ): Promise<{ error?: string }> => {
     const supabase = createClient();
-    const { error: updateError } = await supabase
+    const updateRes = await supabase
       .from("maintenances")
       .update({
         types: values.types,
@@ -87,12 +111,20 @@ export default function EditMaintenancePage() {
       })
       .eq("id", maintenanceId);
 
-    if (updateError) {
-      return { error: "Erro ao atualizar manutenção. Tente novamente." };
+    if (updateRes.error) {
+      return {
+        error: isNetworkFailure(updateRes)
+          ? SUBMIT_OFFLINE_MESSAGE
+          : "Erro ao atualizar manutenção. Tente novamente.",
+      };
     }
 
     return {};
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (pageLoading) {
     return (

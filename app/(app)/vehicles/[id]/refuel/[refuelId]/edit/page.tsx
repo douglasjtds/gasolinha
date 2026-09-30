@@ -13,6 +13,15 @@ import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
 import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
+import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 type Vehicle = {
   id: string;
@@ -39,10 +48,12 @@ type Neighbor = {
   total_cost: number;
 };
 
-const fuelLabels: Record<string, string> = {
-  gasoline: "Gasolina",
-  ethanol: "Etanol",
-  diesel: "Diesel",
+// O RadioGroup tem no máximo 4 opções; classe dinâmica (`grid-cols-${n}`)
+// não é gerada pelo Tailwind, então o mapa precisa ser estático.
+const FUEL_GRID_COLS: Record<number, string> = {
+  2: "grid-cols-2",
+  3: "grid-cols-3",
+  4: "grid-cols-2",
 };
 
 type OdometerMode = "total" | "partial";
@@ -60,6 +71,8 @@ export default function EditRefuelPage() {
   const [previousRefuel, setPreviousRefuel] = useState<Neighbor | null>(null);
   const [nextRefuel, setNextRefuel] = useState<Neighbor | null>(null);
   const [pageLoading, setPageLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const [odometer, setOdometer] = useState("");
   const [partialOdometer, setPartialOdometer] = useState("");
@@ -108,88 +121,107 @@ export default function EditRefuelPage() {
   };
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
-      }
+      setLoadError(false);
+      setPageLoading(true);
 
-      // Fetch vehicle and refuel in parallel
-      const [vehicleRes, refuelRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("id, model, nickname, type, fuel_types")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .single(),
-        supabase
-          .from("refuels")
-          .select("*")
-          .eq("id", refuelId)
-          .eq("user_id", user.id)
-          .single(),
-      ]);
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
 
-      if (!vehicleRes.data || !refuelRes.data) {
-        router.push(`/vehicles/${vehicleId}`);
-        return;
-      }
+        // Fetch vehicle and refuel in parallel
+        const [vehicleRes, refuelRes] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("id, model, nickname, type, fuel_types")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .single(),
+          supabase
+            .from("refuels")
+            .select("*")
+            .eq("id", refuelId)
+            .eq("user_id", user.id)
+            .single(),
+        ]);
 
-      const refuel = refuelRes.data;
+        // Só PGRST116 é "não existe"; queda de rede vira LoadError.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        const refuel = maybeOrThrow(refuelRes);
+        if (!vehicleData || !refuel) {
+          router.push(`/vehicles/${vehicleId}`);
+          return;
+        }
 
-      // Fetch neighbors by odometer
-      const [prevRes, nextRes] = await Promise.all([
-        supabase
-          .from("refuels")
-          .select("id, odometer, liters, total_cost")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .lt("odometer", refuel.odometer)
-          .order("odometer", { ascending: false })
-          .limit(1),
-        supabase
-          .from("refuels")
-          .select("id, odometer, liters, total_cost")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .gt("odometer", refuel.odometer)
-          .order("odometer", { ascending: true })
-          .limit(1),
-      ]);
+        // Fetch neighbors by odometer
+        const [prevRes, nextRes] = await Promise.all([
+          supabase
+            .from("refuels")
+            .select("id, odometer, liters, total_cost")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .lt("odometer", refuel.odometer)
+            .order("odometer", { ascending: false })
+            .limit(1),
+          supabase
+            .from("refuels")
+            .select("id, odometer, liters, total_cost")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .gt("odometer", refuel.odometer)
+            .order("odometer", { ascending: true })
+            .limit(1),
+        ]);
 
-      setVehicle(vehicleRes.data);
-      setOriginalRefuel(refuel);
-      const prev = prevRes.data?.[0] ?? null;
-      setPreviousRefuel(prev);
-      setNextRefuel(nextRes.data?.[0] ?? null);
+        // Obrigatórios: sem os vizinhos, a validação de faixa do odômetro some
+        // e o km/L do registro não é recalculado.
+        const prev = dataOrThrow(prevRes)[0] ?? null;
+        const next = dataOrThrow(nextRes)[0] ?? null;
+        if (cancelled) return;
 
-      // Pre-fill form
-      setOdometer(String(refuel.odometer));
-      setLiters(String(refuel.liters));
-      setTotalCost(String(refuel.total_cost));
-      setFuelType(refuel.fuel_type);
-      setDate(refuel.date);
-      setNotes(refuel.notes ?? "");
+        setVehicle(vehicleData);
+        setOriginalRefuel(refuel);
+        setPreviousRefuel(prev);
+        setNextRefuel(next);
 
-      if (prev) {
-        // Store the partial delta so user can toggle to partial and see original input
-        setPartialOdometer(String(refuel.odometer - prev.odometer));
-        if (typeof window !== "undefined") {
-          const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
-          if (savedMode === "partial" || savedMode === "total") {
-            setOdometerMode(savedMode);
+        // Pre-fill form
+        setOdometer(String(refuel.odometer));
+        setLiters(String(refuel.liters));
+        setTotalCost(String(refuel.total_cost));
+        setFuelType(refuel.fuel_type);
+        setDate(refuel.date);
+        setNotes(refuel.notes ?? "");
+
+        if (prev) {
+          // Store the partial delta so user can toggle to partial and see original input
+          setPartialOdometer(String(refuel.odometer - prev.odometer));
+          if (typeof window !== "undefined") {
+            const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
+            if (savedMode === "partial" || savedMode === "total") {
+              setOdometerMode(savedMode);
+            }
           }
         }
-      }
 
-      setPageLoading(false);
+        setPageLoading(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setPageLoading(false);
+      }
     }
+
     fetchData();
-  }, [vehicleId, refuelId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, refuelId, router, attempt]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -227,7 +259,11 @@ export default function EditRefuelPage() {
       return;
     }
     if (!litersVal || litersVal <= 0) {
-      setError("Informe a quantidade de litros.");
+      setError(
+        isGasFuel(fuelType)
+          ? "Informe a quantidade de m³."
+          : "Informe a quantidade de litros."
+      );
       return;
     }
     if (!costVal || costVal <= 0) {
@@ -250,9 +286,15 @@ export default function EditRefuelPage() {
     setLoading(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user;
+    try {
+      user = await getCurrentUser(supabase);
+    } catch {
+      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      setError(SUBMIT_OFFLINE_MESSAGE);
+      setLoading(false);
+      return;
+    }
     if (!user) {
       router.push("/login");
       return;
@@ -264,7 +306,7 @@ export default function EditRefuelPage() {
       previousRefuel
     );
 
-    const { error: updateError } = await supabase
+    const updateRes = await supabase
       .from("refuels")
       .update({
         odometer: odoVal,
@@ -279,8 +321,12 @@ export default function EditRefuelPage() {
       })
       .eq("id", refuelId);
 
-    if (updateError) {
-      setError("Erro ao atualizar abastecimento. Tente novamente.");
+    if (updateRes.error) {
+      setError(
+        isNetworkFailure(updateRes)
+          ? SUBMIT_OFFLINE_MESSAGE
+          : "Erro ao atualizar abastecimento. Tente novamente."
+      );
       setLoading(false);
       return;
     }
@@ -306,6 +352,10 @@ export default function EditRefuelPage() {
     toast.success("Abastecimento atualizado!");
     router.push(`/vehicles/${vehicleId}`);
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (pageLoading) {
     return (
@@ -485,7 +535,7 @@ export default function EditRefuelPage() {
               htmlFor="liters"
               className="text-xs font-medium text-muted-foreground mb-1.5"
             >
-              Litros abastecidos
+              {isGasFuel(fuelType) ? "m³ abastecidos" : "Litros abastecidos"}
             </Label>
             <Input
               id="liters"
@@ -507,7 +557,7 @@ export default function EditRefuelPage() {
               <RadioGroup
                 value={fuelType}
                 onValueChange={setFuelType}
-                className={`grid grid-cols-${vehicle.fuel_types.length} gap-3`}
+                className={`grid ${FUEL_GRID_COLS[vehicle.fuel_types.length] ?? "grid-cols-2"} gap-3`}
               >
                 {vehicle.fuel_types.map((fuel) => {
                   const isSelected = fuelType === fuel;
@@ -521,7 +571,7 @@ export default function EditRefuelPage() {
                       }`}
                     >
                       <RadioGroupItem value={fuel} className="sr-only" />
-                      {fuelLabels[fuel] || fuel}
+                      {fuelLabel(fuel)}
                     </label>
                   );
                 })}
@@ -581,7 +631,9 @@ export default function EditRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {previewKmL.toFixed(1)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">km/L</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      km/{fuelUnit(fuelType)}
+                    </p>
                   </div>
                 )}
                 {previewKmDriven !== null && (
@@ -597,7 +649,9 @@ export default function EditRefuelPage() {
                     <p className="text-base font-bold tabular-nums">
                       {formatBRL(previewPricePerLiter)}
                     </p>
-                    <p className="text-[10px] text-muted-foreground">por litro</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {isGasFuel(fuelType) ? "por m³" : "por litro"}
+                    </p>
                   </div>
                 )}
               </div>

@@ -22,13 +22,23 @@ import {
 import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
 import {
   getRecalculationAfterDelete,
+  getAvgConsumption,
   getAvgMonthlySpending,
 } from "@/lib/refuel-calculations";
+import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
+import { AvgConsumption } from "@/components/avg-consumption";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 import { InfoPopover } from "@/components/info-popover";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 import {
   MAINTENANCE_TYPE_LABELS,
@@ -92,15 +102,6 @@ const vehicleTypeLabel: Record<string, string> = {
   truck: "Caminhão",
 };
 
-function fuelLabel(fuel: string): string {
-  const labels: Record<string, string> = {
-    gasoline: "Gasolina",
-    ethanol: "Etanol",
-    diesel: "Diesel",
-  };
-  return labels[fuel] || fuel;
-}
-
 type TabId = "refuels" | "maintenance";
 
 export default function VehicleDetailPage() {
@@ -116,6 +117,8 @@ export default function VehicleDetailPage() {
   const [refuels, setRefuels] = useState<Refuel[]>([]);
   const [maintenances, setMaintenances] = useState<Maintenance[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<Refuel | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteMaintenanceTarget, setDeleteMaintenanceTarget] =
@@ -134,84 +137,108 @@ export default function VehicleDetailPage() {
   const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
   useEffect(() => {
-    async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
-      }
+    let cancelled = false;
 
-      const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
-      const cached = readCache<{
-        vehicle: Vehicle;
-        refuels: Refuel[];
-        maintenances?: Maintenance[];
-      }>(cacheKey);
-      if (cached) {
-        setVehicle(cached.data.vehicle);
-        setRefuels(cached.data.refuels);
-        setMaintenances(
-          (cached.data.maintenances ?? [])
-            .map(normalizeMaintenance)
-            .filter((m): m is Maintenance => m !== null)
-        );
+    async function fetchData() {
+      setLoadError(false);
+      let showingCache = false;
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
+        const cached = readCache<{
+          vehicle: Vehicle;
+          refuels: Refuel[];
+          maintenances?: Maintenance[];
+        }>(cacheKey);
+        if (cached) {
+          setVehicle(cached.data.vehicle);
+          setRefuels(cached.data.refuels);
+          setMaintenances(
+            (cached.data.maintenances ?? [])
+              .map(normalizeMaintenance)
+              .filter((m): m is Maintenance => m !== null)
+          );
+          setLoading(false);
+          showingCache = true;
+        } else {
+          setLoading(true);
+        }
+
+        const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("*")
+            .eq("id", vehicleId)
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .single(),
+          supabase
+            .from("refuels")
+            .select("*")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("maintenances")
+            .select("*")
+            .eq("vehicle_id", vehicleId)
+            .eq("user_id", user.id)
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false }),
+          getUserPlan(supabase, user.id),
+        ]);
+
+        // Só PGRST116 é "não existe". Antes, uma queda de rede aqui apagava
+        // todo o cache offline e redirecionava para o dashboard.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        if (!vehicleData) {
+          // Vehicle no longer active (or never existed) — drop stale cache
+          clearCache("gasolinha:cache:");
+          router.replace("/dashboard");
+          return;
+        }
+
+        // Obrigatórios: com lista vazia por falha, o writeCache abaixo gravaria
+        // "nenhum abastecimento" por cima de dados bons.
+        const freshRefuels = dataOrThrow(refuelsRes);
+        const freshMaintenances = dataOrThrow(maintenancesRes)
+          .map(normalizeMaintenance)
+          .filter((m): m is Maintenance => m !== null);
+        if (cancelled) return;
+
+        setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
+        setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
+        setVehicle(vehicleData);
+        setRefuels(freshRefuels);
+        setMaintenances(freshMaintenances);
+        writeCache(cacheKey, {
+          vehicle: vehicleData,
+          refuels: freshRefuels,
+          maintenances: freshMaintenances,
+        });
+        setLoading(false);
+      } catch {
+        if (cancelled) return;
+        // Com o cache já na tela, ele fica: é o que o usuário tinha de mais
+        // recente. Sem cache, erro com "Tentar novamente".
+        if (!showingCache) setLoadError(true);
         setLoading(false);
       }
-
-      const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("*")
-          .eq("id", vehicleId)
-          .eq("user_id", user.id)
-          .eq("is_active", true)
-          .single(),
-        supabase
-          .from("refuels")
-          .select("*")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .order("date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("maintenances")
-          .select("*")
-          .eq("vehicle_id", vehicleId)
-          .eq("user_id", user.id)
-          .order("date", { ascending: false })
-          .order("created_at", { ascending: false }),
-        getUserPlan(supabase, user.id),
-      ]);
-
-      setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
-      setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
-
-      if (!vehicleRes.data) {
-        // Vehicle no longer active (or never existed) — drop stale cache
-        clearCache("gasolinha:cache:");
-        router.replace("/dashboard");
-        return;
-      }
-
-      const freshRefuels = refuelsRes.data || [];
-      const freshMaintenances = (maintenancesRes.data ?? [])
-        .map(normalizeMaintenance)
-        .filter((m): m is Maintenance => m !== null);
-      setVehicle(vehicleRes.data);
-      setRefuels(freshRefuels);
-      setMaintenances(freshMaintenances);
-      writeCache(cacheKey, {
-        vehicle: vehicleRes.data,
-        refuels: freshRefuels,
-        maintenances: freshMaintenances,
-      });
-      setLoading(false);
     }
+
     fetchData();
-  }, [vehicleId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, router, attempt]);
 
   const handleOpenRow = useCallback(
     (id: string) => {
@@ -319,22 +346,31 @@ export default function VehicleDetailPage() {
     setDeletingVehicle(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    let user;
+    try {
+      user = await getCurrentUser(supabase);
+    } catch {
+      toast.error("Sem conexão. Tente excluir de novo.");
+      setDeletingVehicle(false);
+      return;
+    }
     if (!user) {
       router.push("/login");
       return;
     }
 
-    const { error } = await supabase
+    const deleteRes = await supabase
       .from("vehicles")
       .update({ is_active: false })
       .eq("id", vehicleId)
       .eq("user_id", user.id);
 
-    if (error) {
-      toast.error("Erro ao excluir veículo.");
+    if (deleteRes.error) {
+      toast.error(
+        isNetworkFailure(deleteRes)
+          ? "Sem conexão. Tente excluir de novo."
+          : "Erro ao excluir veículo."
+      );
       setDeletingVehicle(false);
       return;
     }
@@ -359,6 +395,10 @@ export default function VehicleDetailPage() {
     [maintenances, currentOdometer]
   );
 
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
+
   if (loading || !vehicle) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -369,11 +409,7 @@ export default function VehicleDetailPage() {
 
   const Icon = vehicleTypeIcon[vehicle.type] || Car;
 
-  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
-  const avgKmL =
-    withKmL.length > 0
-      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
-      : null;
+  const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
     getAvgMonthlySpending(refuels);
@@ -444,10 +480,11 @@ export default function VehicleDetailPage() {
           <Card size="sm">
             <CardContent className="text-center">
               <Gauge className="size-4 text-primary mx-auto mb-1" />
-              <p className="text-lg font-bold tabular-nums">
-                {avgKmL !== null ? avgKmL.toFixed(1) : "—"}
-              </p>
-              <p className="text-[11px] text-muted-foreground">km/L médio</p>
+              <AvgConsumption
+                {...avgConsumption}
+                valueClassName="text-lg font-bold tabular-nums"
+                labelClassName="text-[11px] text-muted-foreground"
+              />
             </CardContent>
           </Card>
           <Card size="sm">
@@ -646,7 +683,8 @@ export default function VehicleDetailPage() {
                         <div>
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium tabular-nums">
-                              {Number(refuel.liters).toFixed(1)}L
+                              {Number(refuel.liters).toFixed(1)}
+                              {fuelUnit(refuel.fuel_type)}
                             </p>
                             <span className="text-muted-foreground">·</span>
                             <p className="text-sm text-muted-foreground tabular-nums">
@@ -686,7 +724,7 @@ export default function VehicleDetailPage() {
                                 {Number(refuel.km_per_liter).toFixed(1)}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
-                                km/L
+                                km/{fuelUnit(refuel.fuel_type)}
                               </p>
                             </>
                           ) : (
@@ -1010,9 +1048,12 @@ export default function VehicleDetailPage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">Litros</p>
+                <p className="text-xs text-muted-foreground">
+                  {isGasFuel(detailTarget.fuel_type) ? "Metros cúbicos" : "Litros"}
+                </p>
                 <p className="font-medium tabular-nums">
-                  {Number(detailTarget.liters).toLocaleString("pt-BR", { minimumFractionDigits: 1 })} L
+                  {Number(detailTarget.liters).toLocaleString("pt-BR", { minimumFractionDigits: 1 })}{" "}
+                  {fuelUnit(detailTarget.fuel_type)}
                 </p>
               </div>
 
@@ -1024,7 +1065,9 @@ export default function VehicleDetailPage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">Preço por litro</p>
+                <p className="text-xs text-muted-foreground">
+                  {isGasFuel(detailTarget.fuel_type) ? "Preço por m³" : "Preço por litro"}
+                </p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.price_per_liter !== null
                     ? formatBRL(detailTarget.price_per_liter)
@@ -1045,7 +1088,7 @@ export default function VehicleDetailPage() {
                 <p className="text-xs text-muted-foreground">Consumo</p>
                 <p className="font-medium tabular-nums">
                   {detailTarget.km_per_liter !== null
-                    ? `${Number(detailTarget.km_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/L`
+                    ? `${Number(detailTarget.km_per_liter).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km/${fuelUnit(detailTarget.fuel_type)}`
                     : "Base"}
                 </p>
               </div>

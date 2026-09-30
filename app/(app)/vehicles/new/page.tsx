@@ -19,8 +19,20 @@ import {
 import { toast } from "sonner";
 import { Car, Bike, Truck, ArrowLeft } from "lucide-react";
 import { UpsellScreen } from "@/components/upsell-screen";
+import { LoadErrorState } from "@/components/load-error";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
-import { FUEL_DEFAULTS_BY_TYPE, isFuelDisallowed } from "@/lib/fuel-rules";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  countOrThrow,
+  dataOrThrow,
+  isNetworkFailure,
+  getCurrentUser,
+} from "@/lib/supabase-result";
+import {
+  FUEL_DEFAULTS_BY_TYPE,
+  FUEL_OPTIONS,
+  isFuelDisallowed,
+} from "@/lib/fuel-rules";
 import { buildYearOptions } from "@/lib/vehicle-years";
 
 const YEAR_OPTIONS = buildYearOptions();
@@ -29,12 +41,6 @@ const vehicleTypes = [
   { value: "car", label: "Carro", icon: Car },
   { value: "motorcycle", label: "Moto", icon: Bike },
   { value: "truck", label: "Caminhão", icon: Truck },
-] as const;
-
-const fuelOptions = [
-  { value: "gasoline", label: "Gasolina" },
-  { value: "ethanol", label: "Etanol" },
-  { value: "diesel", label: "Diesel" },
 ] as const;
 
 export default function NewVehiclePage() {
@@ -49,46 +55,61 @@ export default function NewVehiclePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [checkingLimit, setCheckingLimit] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [limitReached, setLimitReached] = useState(false);
   const [vehicleCount, setVehicleCount] = useState(0);
   const [plan, setPlan] = useState<Plan>("free");
 
   useEffect(() => {
+    let cancelled = false;
+
     async function checkVehicleLimit() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
+      setLoadError(false);
+      setCheckingLimit(true);
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const [countRes, profileRes] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("*", { count: "exact", head: true })
+            .eq("user_id", user.id)
+            .eq("is_active", true),
+          supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
+        ]);
+
+        // Perfil que falha não pode virar "free": um assinante com 1 veículo
+        // veria a tela de limite atingido.
+        const vehicleNum = countOrThrow(countRes);
+        const profile = dataOrThrow(profileRes);
+        if (cancelled) return;
+
+        const userPlan: Plan = getEffectivePlan(profile.plan, profile.plan_expires_at);
+        setVehicleCount(vehicleNum);
+        setPlan(userPlan);
+
+        const limit = PLANS[userPlan].vehicleLimit;
+        setLimitReached(!isUnlimited(limit) && vehicleNum >= limit);
+        setCheckingLimit(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setCheckingLimit(false);
       }
-
-      const [countRes, profileRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("*", { count: "exact", head: true })
-          .eq("user_id", user.id)
-          .eq("is_active", true),
-        supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
-      ]);
-
-      const vehicleNum = countRes.count ?? 0;
-      const userPlan: Plan = getEffectivePlan(
-        profileRes.data?.plan,
-        profileRes.data?.plan_expires_at
-      );
-      setVehicleCount(vehicleNum);
-      setPlan(userPlan);
-
-      const limit = PLANS[userPlan].vehicleLimit;
-      if (!isUnlimited(limit) && vehicleNum >= limit) {
-        setLimitReached(true);
-      }
-      setCheckingLimit(false);
     }
+
     checkVehicleLimit();
-  }, [router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [router, attempt]);
 
   const handleTypeChange = (newType: string) => {
     setType(newType);
@@ -122,29 +143,38 @@ export default function NewVehiclePage() {
     setLoading(true);
 
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      router.push("/login");
+    let user;
+    let count: number;
+    try {
+      user = await getCurrentUser(supabase);
+      if (!user) {
+        router.push("/login");
+        return;
+      }
+
+      // Double-check limit before insert
+      count = countOrThrow(
+        await supabase
+          .from("vehicles")
+          .select("*", { count: "exact", head: true })
+          .eq("user_id", user.id)
+          .eq("is_active", true)
+      );
+    } catch {
+      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      setError(SUBMIT_OFFLINE_MESSAGE);
+      setLoading(false);
       return;
     }
 
-    // Double-check limit before insert
-    const { count } = await supabase
-      .from("vehicles")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .eq("is_active", true);
-
     const limit = PLANS[plan].vehicleLimit;
-    if (!isUnlimited(limit) && count !== null && count >= limit) {
+    if (!isUnlimited(limit) && count >= limit) {
       setError(`Limite de veículos atingido no plano ${PLANS[plan].name}.`);
       setLoading(false);
       return;
     }
 
-    const { error: insertError } = await supabase.from("vehicles").insert({
+    const insertRes = await supabase.from("vehicles").insert({
       user_id: user.id,
       model: model.trim(),
       brand: brand.trim() || null,
@@ -155,8 +185,12 @@ export default function NewVehiclePage() {
       fuel_types: fuelTypes,
     });
 
-    if (insertError) {
-      setError("Erro ao cadastrar veículo. Tente novamente.");
+    if (insertRes.error) {
+      setError(
+        isNetworkFailure(insertRes)
+          ? SUBMIT_OFFLINE_MESSAGE
+          : "Erro ao cadastrar veículo. Tente novamente."
+      );
       setLoading(false);
       return;
     }
@@ -164,6 +198,10 @@ export default function NewVehiclePage() {
     toast.success("Veículo cadastrado com sucesso!");
     router.push("/dashboard");
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (checkingLimit) {
     return (
@@ -349,7 +387,7 @@ export default function NewVehiclePage() {
               Combustíveis aceitos
             </Label>
             <div className="space-y-3">
-              {fuelOptions.map((fuel) => {
+              {FUEL_OPTIONS.map((fuel) => {
                 const disabled = isFuelDisallowed(type, fuel.value);
                 return (
                   <label

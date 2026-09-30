@@ -7,6 +7,15 @@ import { UpsellScreen } from "@/components/upsell-screen";
 import { MaintenanceForm } from "@/components/maintenance-form";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import type { ParsedMaintenance } from "@/lib/maintenance";
+import { LoadErrorState } from "@/components/load-error";
+import {
+  SUBMIT_OFFLINE_MESSAGE,
+  countOrThrow,
+  dataOrThrow,
+  isNetworkFailure,
+  maybeOrThrow,
+  getCurrentUser,
+} from "@/lib/supabase-result";
 
 type Vehicle = {
   id: string;
@@ -22,110 +31,134 @@ export default function NewMaintenancePage() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [maintenanceCount, setMaintenanceCount] = useState(0);
   const [checkingLimit, setCheckingLimit] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [limitReached, setLimitReached] = useState(false);
   const [plan, setPlan] = useState<Plan>("free");
   const [lastOdometer, setLastOdometer] = useState<number | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) {
-        router.push("/login");
-        return;
+      setLoadError(false);
+      setCheckingLimit(true);
+
+      try {
+        const supabase = createClient();
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const [vehicleRes, countRes, profileRes, lastRefuelRes, lastMaintRes] =
+          await Promise.all([
+            supabase
+              .from("vehicles")
+              .select("id, model, nickname")
+              .eq("id", vehicleId)
+              .eq("user_id", user.id)
+              .single(),
+            supabase
+              .from("maintenances")
+              .select("*", { count: "exact", head: true })
+              .eq("vehicle_id", vehicleId),
+            supabase
+              .from("profiles")
+              .select("plan, plan_expires_at")
+              .eq("id", user.id)
+              .single(),
+            supabase
+              .from("refuels")
+              .select("odometer")
+              .eq("vehicle_id", vehicleId)
+              .order("odometer", { ascending: false })
+              .limit(1),
+            supabase
+              .from("maintenances")
+              .select("odometer")
+              .eq("vehicle_id", vehicleId)
+              .order("odometer", { ascending: false })
+              .limit(1),
+          ]);
+
+        // Só PGRST116 é "não existe"; queda de rede vira LoadError.
+        const vehicleData = maybeOrThrow(vehicleRes);
+        if (!vehicleData) {
+          router.push("/dashboard");
+          return;
+        }
+
+        // O perfil é o crítico: o limite free de manutenção é 0, então um perfil
+        // que falha e vira "free" mostra tela de upgrade para quem já assina.
+        const count = countOrThrow(countRes);
+        const profile = dataOrThrow(profileRes);
+        const lastRefuelOdo = dataOrThrow(lastRefuelRes)[0]?.odometer ?? null;
+        const lastMaintOdo = dataOrThrow(lastMaintRes)[0]?.odometer ?? null;
+        if (cancelled) return;
+
+        setVehicle(vehicleData);
+
+        const userPlan: Plan = getEffectivePlan(profile.plan, profile.plan_expires_at);
+        setMaintenanceCount(count);
+        setPlan(userPlan);
+
+        const limit = PLANS[userPlan].maintenanceLimitPerVehicle;
+        setLimitReached(!isUnlimited(limit) && count >= limit);
+
+        const last = Math.max(
+          Number(lastRefuelOdo ?? 0),
+          Number(lastMaintOdo ?? 0)
+        );
+        setLastOdometer(last > 0 ? last : null);
+
+        setCheckingLimit(false);
+      } catch {
+        if (cancelled) return;
+        setLoadError(true);
+        setCheckingLimit(false);
       }
-
-      const [vehicleRes, countRes, profileRes, lastRefuelRes, lastMaintRes] =
-        await Promise.all([
-          supabase
-            .from("vehicles")
-            .select("id, model, nickname")
-            .eq("id", vehicleId)
-            .eq("user_id", user.id)
-            .single(),
-          supabase
-            .from("maintenances")
-            .select("*", { count: "exact", head: true })
-            .eq("vehicle_id", vehicleId),
-          supabase
-            .from("profiles")
-            .select("plan, plan_expires_at")
-            .eq("id", user.id)
-            .single(),
-          supabase
-            .from("refuels")
-            .select("odometer")
-            .eq("vehicle_id", vehicleId)
-            .order("odometer", { ascending: false })
-            .limit(1),
-          supabase
-            .from("maintenances")
-            .select("odometer")
-            .eq("vehicle_id", vehicleId)
-            .order("odometer", { ascending: false })
-            .limit(1),
-        ]);
-
-      if (!vehicleRes.data) {
-        router.push("/dashboard");
-        return;
-      }
-
-      setVehicle(vehicleRes.data);
-
-      const count = countRes.count ?? 0;
-      const userPlan: Plan = getEffectivePlan(
-        profileRes.data?.plan,
-        profileRes.data?.plan_expires_at
-      );
-      setMaintenanceCount(count);
-      setPlan(userPlan);
-
-      const limit = PLANS[userPlan].maintenanceLimitPerVehicle;
-      if (!isUnlimited(limit) && count >= limit) {
-        setLimitReached(true);
-      }
-
-      const lastRefuelOdo = lastRefuelRes.data?.[0]?.odometer ?? null;
-      const lastMaintOdo = lastMaintRes.data?.[0]?.odometer ?? null;
-      const last = Math.max(
-        Number(lastRefuelOdo ?? 0),
-        Number(lastMaintOdo ?? 0)
-      );
-      setLastOdometer(last > 0 ? last : null);
-
-      setCheckingLimit(false);
     }
+
     fetchData();
-  }, [vehicleId, router]);
+    return () => {
+      cancelled = true;
+    };
+  }, [vehicleId, router, attempt]);
 
   const handleSubmit = async (
     values: ParsedMaintenance
   ): Promise<{ error?: string }> => {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) {
-      router.push("/login");
-      return { error: "Sessão expirada." };
+    let user;
+    let count: number;
+    try {
+      user = await getCurrentUser(supabase);
+      if (!user) {
+        router.push("/login");
+        return { error: "Sessão expirada." };
+      }
+
+      count = countOrThrow(
+        await supabase
+          .from("maintenances")
+          .select("*", { count: "exact", head: true })
+          .eq("vehicle_id", vehicleId)
+      );
+    } catch {
+      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      return { error: SUBMIT_OFFLINE_MESSAGE };
     }
 
-    const { count } = await supabase
-      .from("maintenances")
-      .select("*", { count: "exact", head: true })
-      .eq("vehicle_id", vehicleId);
-
     const limit = PLANS[plan].maintenanceLimitPerVehicle;
-    if (!isUnlimited(limit) && count !== null && count >= limit) {
+    if (!isUnlimited(limit) && count >= limit) {
       return {
         error: `Limite de manutenções atingido no plano ${PLANS[plan].name}.`,
       };
     }
 
-    const { error: insertError } = await supabase.from("maintenances").insert({
+    const insertRes = await supabase.from("maintenances").insert({
       vehicle_id: vehicleId,
       user_id: user.id,
       types: values.types,
@@ -137,7 +170,11 @@ export default function NewMaintenancePage() {
       reminders: values.reminders,
     });
 
+    const insertError = insertRes.error;
     if (insertError) {
+      if (isNetworkFailure(insertRes)) {
+        return { error: SUBMIT_OFFLINE_MESSAGE };
+      }
       if (insertError.message?.includes("maintenance_limit_reached")) {
         return {
           error: `Limite de manutenções atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`,
@@ -148,6 +185,10 @@ export default function NewMaintenancePage() {
 
     return {};
   };
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (checkingLimit) {
     return (

@@ -20,8 +20,16 @@ import { PlanStatusCard } from "@/components/plan-status-card";
 import { RenewalBanner } from "@/components/renewal-banner";
 import { readCache, writeCache } from "@/lib/offline-cache";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
-import { getAvgMonthlySpending } from "@/lib/refuel-calculations";
+import {
+  getAvgConsumption,
+  getAvgMonthlySpending,
+} from "@/lib/refuel-calculations";
+import { fuelLabel } from "@/lib/fuel-rules";
+import { AvgConsumption } from "@/components/avg-consumption";
+import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
 import { InfoPopover } from "@/components/info-popover";
+import { LoadErrorState } from "@/components/load-error";
+import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
 import {
   Car,
   Bike,
@@ -69,15 +77,6 @@ const vehicleTypeLabel: Record<string, string> = {
   truck: "Caminhão",
 };
 
-function fuelLabel(fuel: string): string {
-  const labels: Record<string, string> = {
-    gasoline: "Gasolina",
-    ethanol: "Etanol",
-    diesel: "Diesel",
-  };
-  return labels[fuel] || fuel;
-}
-
 function getVehicleStats(refuels: Refuel[]) {
   if (refuels.length === 0) return null;
 
@@ -88,16 +87,12 @@ function getVehicleStats(refuels: Refuel[]) {
   );
   const lastRefuel = sorted[0];
 
-  const withKmL = refuels.filter((r) => r.km_per_liter !== null);
-  const avgKmL =
-    withKmL.length > 0
-      ? withKmL.reduce((sum, r) => sum + r.km_per_liter!, 0) / withKmL.length
-      : null;
+  const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
     getAvgMonthlySpending(refuels);
 
-  return { lastRefuel, avgKmL, avgMonthlySpending, monthsCount };
+  return { lastRefuel, avgConsumption, avgMonthlySpending, monthsCount };
 }
 
 export default function DashboardPage() {
@@ -105,52 +100,75 @@ export default function DashboardPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [plan, setPlan] = useState<Plan>("free");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
 
   useEffect(() => {
-    async function fetchData() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
+    let cancelled = false;
 
-      const cacheKey = `gasolinha:cache:dashboard:${user.id}`;
-      const cached = readCache<Vehicle[]>(cacheKey);
-      if (cached) {
-        setVehicles(cached.data);
+    async function fetchData() {
+      setLoadError(false);
+      let showingCache = false;
+
+      try {
+        const supabase = createClient();
+        // Antes era `if (!user) return;` sem limpar o loading: qualquer falha
+        // no getUser deixava o dashboard no spinner para sempre.
+        const user = await getCurrentUser(supabase);
+        if (!user) {
+          router.push("/login");
+          return;
+        }
+
+        const cacheKey = `gasolinha:cache:dashboard:${user.id}`;
+        const cached = readCache<Vehicle[]>(cacheKey);
+        if (cached) {
+          setVehicles(cached.data);
+          setLoading(false);
+          showingCache = true;
+        } else {
+          setLoading(true);
+        }
+
+        const [vehiclesRes, profileRes] = await Promise.all([
+          supabase
+            .from("vehicles")
+            .select("*, refuels(*)")
+            .eq("user_id", user.id)
+            .eq("is_active", true)
+            .order("created_at", { ascending: false }),
+          supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
+        ]);
+
+        // Sem cache, uma falha aqui mostrava "Nenhum veículo cadastrado" para
+        // quem tem veículos; e o perfil que falhava virava plano free.
+        const fresh = dataOrThrow(vehiclesRes) as Vehicle[];
+        const profile = dataOrThrow(profileRes);
+        if (cancelled) return;
+
+        setVehicles(fresh);
+        writeCache(cacheKey, fresh);
+        setPlan(getEffectivePlan(profile.plan, profile.plan_expires_at));
+        setLoading(false);
+      } catch {
+        if (cancelled) return;
+        // Com o cache já na tela, ele fica; sem cache, erro com retry.
+        if (!showingCache) setLoadError(true);
         setLoading(false);
       }
-
-      const [vehiclesRes, profileRes] = await Promise.all([
-        supabase
-          .from("vehicles")
-          .select("*, refuels(*)")
-          .eq("user_id", user.id)
-          .eq("is_active", true)
-          .order("created_at", { ascending: false }),
-        supabase.from("profiles").select("plan, plan_expires_at").eq("id", user.id).single(),
-      ]);
-
-      if (vehiclesRes.error) {
-        if (!cached) setLoading(false);
-        return;
-      }
-
-      const fresh = (vehiclesRes.data as Vehicle[]) || [];
-      setVehicles(fresh);
-      writeCache(cacheKey, fresh);
-      setPlan(
-        getEffectivePlan(
-          profileRes.data?.plan,
-          profileRes.data?.plan_expires_at
-        )
-      );
-      setLoading(false);
     }
+
     fetchData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [router, attempt]);
+
+  if (loadError) {
+    return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
+  }
 
   if (loading) {
     return (
@@ -202,6 +220,8 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <InstallPromptBanner vehicleCount={vehicles.length} />
+
+      <GnvNoticeBanner vehicles={vehicles} />
 
       <RenewalBanner />
 
@@ -280,14 +300,11 @@ export default function DashboardPage() {
                         <div className="flex items-center justify-center gap-1 mb-1">
                           <Gauge className="size-3 text-secondary" />
                         </div>
-                        <p className="text-sm font-semibold tabular-nums">
-                          {stats.avgKmL !== null
-                            ? stats.avgKmL.toFixed(1)
-                            : "—"}
-                        </p>
-                        <p className="text-[10px] text-muted-foreground">
-                          km/L médio
-                        </p>
+                        <AvgConsumption
+                          {...stats.avgConsumption}
+                          valueClassName="text-sm font-semibold tabular-nums"
+                          labelClassName="text-[10px] text-muted-foreground"
+                        />
                       </div>
                       <div className="rounded-lg bg-muted/50 p-2.5 text-center">
                         <div className="flex items-center justify-center gap-1 mb-1">

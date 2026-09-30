@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { getCurrentUser } from "@/lib/supabase-result";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -103,15 +104,16 @@ export function UpsellScreen({
     setSubmitting(true);
     try {
       const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // Falha de rede lança e cai no toast de erro, em vez de sair em
+      // silêncio (getUser) ou mostrar sucesso sem ter gravado nada (insert).
+      const user = await getCurrentUser(supabase);
       if (!user) return;
 
-      await supabase.from("upgrade_interests").insert({
+      const { error } = await supabase.from("upgrade_interests").insert({
         user_id: user.id,
         plan_interest: targetPlan,
       });
+      if (error) throw error;
 
       setSubmitted(true);
       toast.success(

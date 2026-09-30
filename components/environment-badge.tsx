@@ -26,8 +26,14 @@ export function EnvironmentBadge() {
       <TriangleAlert className="size-3 shrink-0" />
       <span>
         <strong>Ambiente de testes ({env})</strong> — pode haver erros ou
-        inconsistências de dados. Use a versão de produção em
-        www.gasolinha.com.br (ainda não foi disponibilizada 100%. Aguardem novidades!)
+        inconsistências de dados. A versão oficial já está no ar: acesse{" "}
+        <a
+          href="https://www.gasolinha.com.br"
+          className="font-semibold underline underline-offset-2 hover:opacity-80"
+        >
+          www.gasolinha.com.br
+        </a>
+        .
       </span>
     </div>
   );
