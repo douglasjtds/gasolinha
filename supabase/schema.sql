@@ -11,6 +11,9 @@ CREATE TABLE profiles (
   -- NULL = sem expiração (free, ou enterprise concedido na mão).
   -- Contas pagas guardam aqui o fim do período corrente. Ver effective_plan().
   plan_expires_at TIMESTAMPTZ,
+  -- Caminho da foto no bucket público `avatars` (§10). NULL = sem foto enviada;
+  -- a tela cai para a foto do Google, se houver.
+  avatar_path TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -681,3 +684,45 @@ CREATE POLICY "Users delete own maintenance files"
     AND (storage.foldername(name))[1] = auth.uid()::text
   );
 
+-- ============================================================
+-- 10. Profile Avatars (foto de perfil, Supabase Storage)
+-- ============================================================
+-- Arquivos em {user_id}/{uuid}.jpg, apontados por profiles.avatar_path.
+-- Bucket público: a foto aparece no header de toda tela e URL assinada expira.
+-- Limites espelham MAX_AVATAR_BYTES e AVATAR_MIME_TYPES em lib/avatar.ts.
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'avatars',
+  'avatars',
+  true,
+  2097152,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO NOTHING;
+
+-- A leitura pela URL pública dispensa policy, mas o remove() da API exige
+-- SELECT além de DELETE — sem esta, trocar a foto deixaria a antiga para trás.
+DROP POLICY IF EXISTS "Users read own avatar files" ON storage.objects;
+CREATE POLICY "Users read own avatar files"
+  ON storage.objects FOR SELECT TO authenticated
+  USING (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+DROP POLICY IF EXISTS "Users upload own avatar files" ON storage.objects;
+CREATE POLICY "Users upload own avatar files"
+  ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+DROP POLICY IF EXISTS "Users delete own avatar files" ON storage.objects;
+CREATE POLICY "Users delete own avatar files"
+  ON storage.objects FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );

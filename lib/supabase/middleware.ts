@@ -39,6 +39,9 @@ export async function updateSession(request: NextRequest) {
     "/settings",
     "/account",
     "/assinatura",
+    // Só faz sentido com a sessão que o link de recuperação abre. Sem ela
+    // (link expirado, aberto em outro navegador), o login explica o que fazer.
+    "/redefinir-senha",
   ];
   const isProtected = protectedPrefixes.some((prefix) =>
     pathname.startsWith(prefix)

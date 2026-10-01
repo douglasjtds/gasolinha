@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,37 +11,49 @@ import { clearCache } from "@/lib/offline-cache";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
 import { User, LogOut, ChevronDown } from "lucide-react";
+import { UserAvatar } from "@/components/user-avatar";
+import { PROFILE_UPDATED_EVENT, getAvatarUrl } from "@/lib/avatar";
 
 export default function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [avatar, setAvatar] = useState<{ src: string | null; name: string } | null>(
+    null
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    async function fetchPlan() {
-      // O badge é secundário: em qualquer falha ele só fica oculto. O que não
-      // pode é mostrar "Grátis" para um assinante porque o perfil não carregou.
+    async function fetchProfile() {
+      // O badge e a foto são secundários: em qualquer falha ficam ocultos (o
+      // menu volta ao ícone). O que não pode é mostrar "Grátis" para um
+      // assinante porque o perfil não carregou.
       try {
         const supabase = createClient();
         const user = await getCurrentUser(supabase);
         if (!user) return;
         const res = await supabase
           .from("profiles")
-          .select("plan, plan_expires_at")
+          .select("name, avatar_path, plan, plan_expires_at")
           .eq("id", user.id)
           .single();
         const data = dataOrThrow(res);
         setPlan(getEffectivePlan(data.plan, data.plan_expires_at));
+        setAvatar({
+          src: getAvatarUrl(supabase, data.avatar_path, user),
+          name: data.name || user.email || "",
+        });
       } catch {
-        // Badge oculto.
+        // Badge oculto, ícone no lugar da foto.
       }
     }
-    fetchPlan();
+    fetchProfile();
+    // "Minha conta" avisa quando nome ou foto mudam (lib/avatar.ts).
+    window.addEventListener(PROFILE_UPDATED_EVENT, fetchProfile);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, fetchProfile);
   }, []);
 
   // Close menu on outside click
@@ -57,11 +68,22 @@ export default function AppLayout({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuOpen]);
 
+  // Sai para a landing, não para /login: com o app instalado abrindo direto no
+  // dashboard, o logout virou o único caminho natural de volta para a página
+  // de marketing (preços, FAQ). Quem quer só reentrar tem o "Entrar" lá.
+  //
+  // Navegação dura, não router.push: a landing monta o PwaRedirect, que lê a
+  // sessão para decidir se manda o app instalado para o dashboard. Numa
+  // navegação client-side ele corria com o signOut e às vezes ainda lia a
+  // sessão antiga — o usuário pedia para sair e era rebatido para /dashboard,
+  // de onde o middleware o jogava em /login. Recarregar a página reconstrói o
+  // cliente Supabase a partir dos cookies já limpos, e de quebra descarta todo
+  // o estado da sessão anterior.
   const handleLogout = async () => {
     const supabase = createClient();
     clearCache("gasolinha:cache:");
     await supabase.auth.signOut();
-    router.push("/login");
+    window.location.assign("/");
   };
 
   return (
@@ -100,8 +122,17 @@ export default function AppLayout({
                 className="text-muted-foreground hover:text-foreground gap-1"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
+                aria-label="Menu da conta"
               >
-                <User className="size-4" />
+                {avatar ? (
+                  <UserAvatar
+                    src={avatar.src}
+                    name={avatar.name}
+                    className="size-6 text-[10px]"
+                  />
+                ) : (
+                  <User className="size-4" />
+                )}
                 <ChevronDown className="size-3" />
               </Button>
 

@@ -27,6 +27,8 @@ function translateUrlError(code: string): string {
     return "Falha ao entrar com Google. Tente novamente.";
   if (code === "otp_failed")
     return "O link expirou ou já foi usado. Tente novamente.";
+  if (code === "recovery_failed")
+    return "O link de redefinição expirou ou já foi usado. Peça um novo em \"Esqueci minha senha\".";
   if (code === "missing_params")
     return "Sessão inválida. Tente entrar novamente.";
   return "";
@@ -103,12 +105,20 @@ export function LoginForm({ initialError }: { initialError?: string }) {
             </div>
 
             <div>
-              <Label
-                htmlFor="password"
-                className="text-xs font-medium text-zinc-700 mb-1.5"
-              >
-                Senha
-              </Label>
+              <div className="flex items-center justify-between mb-1.5">
+                <Label
+                  htmlFor="password"
+                  className="text-xs font-medium text-zinc-700"
+                >
+                  Senha
+                </Label>
+                <Link
+                  href="/esqueci-senha"
+                  className="text-xs text-primary font-medium hover:underline"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
               <Input
                 id="password"
                 type="password"

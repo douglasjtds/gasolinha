@@ -90,6 +90,11 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   users.gnv.vehicleId = await seedVehicle(admin, users.gnv.id);
   await seedRefuel(admin, users.gnv.id, users.gnv.vehicleId);
 
+  // free, sem veículo — logout. Dedicado porque signOut() é global e revoga o
+  // refresh token no servidor: deslogar um usuário compartilhado derrubaria a
+  // sessão dos specs que rodam em paralelo.
+  users.logout = await createTestUser(admin, "logout");
+
   // pro, 1 veículo — anexos de manutenção (manutenção exige plano pago)
   users.anexos = await createTestUser(admin, "anexos", {
     plan: "pro",
