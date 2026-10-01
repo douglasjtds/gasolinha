@@ -10,9 +10,12 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { PLANS, isUnlimited, getEffectivePlan, type Plan } from "@/lib/plans";
 import { BILLING_ENABLED } from "@/lib/billing-enabled";
-import { Crown, User } from "lucide-react";
+import { Crown } from "lucide-react";
 import { LoadErrorState } from "@/components/load-error";
 import { dataOrThrow, maybeOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import { ProfileCard, type ProfileInfo } from "@/components/account/profile-card";
+import { PasswordSection } from "@/components/account/password-section";
+import { hasPasswordLogin } from "@/lib/password";
 
 type SubscriptionInfo = {
   status: "pending" | "active" | "past_due" | "canceled";
@@ -35,8 +38,8 @@ type VehicleUsage = {
 };
 
 type AccountData = {
-  name: string;
-  email: string;
+  profile: ProfileInfo;
+  hasPassword: boolean;
   plan: Plan;
   vehicles: VehicleUsage[];
   subscription: SubscriptionInfo | null;
@@ -94,7 +97,7 @@ export default function AccountPage() {
         const [profileRes, vehiclesRes, subscriptionRes] = await Promise.all([
           supabase
             .from("profiles")
-            .select("name, plan, plan_expires_at")
+            .select("name, avatar_path, plan, plan_expires_at")
             .eq("id", user.id)
             .single(),
           supabase
@@ -139,8 +142,14 @@ export default function AccountPage() {
         );
 
         setData({
-          name: profile.name || user.email || "",
-          email: user.email || "",
+          profile: {
+            userId: user.id,
+            name: profile.name || user.email || "",
+            email: user.email || "",
+            avatarPath: profile.avatar_path,
+            metadata: user.user_metadata ?? {},
+          },
+          hasPassword: hasPasswordLogin(user),
           plan,
           vehicles,
           subscription: subscription
@@ -186,22 +195,19 @@ export default function AccountPage() {
       {/* User info */}
       <div>
         <h1 className="text-xl font-semibold">Minha conta</h1>
-        <div className="mt-4 rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-center gap-3">
-            <div className="rounded-full bg-muted p-3">
-              <User className="size-5 text-muted-foreground" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-foreground truncate">
-                {data.name}
-              </p>
-              <p className="text-xs text-muted-foreground truncate">
-                {data.email}
-              </p>
-            </div>
-          </div>
+        <div className="mt-4">
+          <ProfileCard
+            profile={data.profile}
+            onChange={(patch) =>
+              setData((prev) =>
+                prev ? { ...prev, profile: { ...prev.profile, ...patch } } : prev
+              )
+            }
+          />
         </div>
       </div>
+
+      <PasswordSection email={data.profile.email} hasPassword={data.hasPassword} />
 
       {/* Current plan usage */}
       <div>

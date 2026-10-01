@@ -308,6 +308,28 @@ export async function deleteAttachmentFiles(
   }
 }
 
+/** Fotos de perfil: {userId}/{arquivo}, sem subpasta. */
+export async function deleteAvatarFiles(
+  admin: SupabaseClient,
+  userId: string
+): Promise<void> {
+  const bucket = admin.storage.from("avatars");
+  const { data: arquivos, error } = await comRetry("listar avatares", () =>
+    bucket.list(userId, { limit: 1000 })
+  );
+  if (error) throw new Error(`Falha ao listar avatares: ${error.message}`);
+
+  const caminhos = (arquivos ?? []).map((a) => `${userId}/${a.name}`);
+  if (caminhos.length === 0) return;
+
+  const { error: erroRemocao } = await comRetry("apagar avatares", () =>
+    bucket.remove(caminhos)
+  );
+  if (erroRemocao) {
+    throw new Error(`Falha ao apagar avatares: ${erroRemocao.message}`);
+  }
+}
+
 /**
  * Apaga o usuário e, em cascata, tudo dele: profiles.id referencia
  * auth.users ON DELETE CASCADE, e vehicles/refuels/upgrade_interests/
@@ -319,6 +341,7 @@ export async function deleteTestUser(
   userId: string
 ): Promise<void> {
   await deleteAttachmentFiles(admin, userId);
+  await deleteAvatarFiles(admin, userId);
   const { error } = await comRetry("apagar usuário", () =>
     admin.auth.admin.deleteUser(userId)
   );

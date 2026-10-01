@@ -11,6 +11,8 @@ import { clearCache } from "@/lib/offline-cache";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
 import { User, LogOut, ChevronDown } from "lucide-react";
+import { UserAvatar } from "@/components/user-avatar";
+import { PROFILE_UPDATED_EVENT, getAvatarUrl } from "@/lib/avatar";
 
 export default function AppLayout({
   children,
@@ -18,29 +20,40 @@ export default function AppLayout({
   children: React.ReactNode;
 }) {
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [avatar, setAvatar] = useState<{ src: string | null; name: string } | null>(
+    null
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    async function fetchPlan() {
-      // O badge é secundário: em qualquer falha ele só fica oculto. O que não
-      // pode é mostrar "Grátis" para um assinante porque o perfil não carregou.
+    async function fetchProfile() {
+      // O badge e a foto são secundários: em qualquer falha ficam ocultos (o
+      // menu volta ao ícone). O que não pode é mostrar "Grátis" para um
+      // assinante porque o perfil não carregou.
       try {
         const supabase = createClient();
         const user = await getCurrentUser(supabase);
         if (!user) return;
         const res = await supabase
           .from("profiles")
-          .select("plan, plan_expires_at")
+          .select("name, avatar_path, plan, plan_expires_at")
           .eq("id", user.id)
           .single();
         const data = dataOrThrow(res);
         setPlan(getEffectivePlan(data.plan, data.plan_expires_at));
+        setAvatar({
+          src: getAvatarUrl(supabase, data.avatar_path, user),
+          name: data.name || user.email || "",
+        });
       } catch {
-        // Badge oculto.
+        // Badge oculto, ícone no lugar da foto.
       }
     }
-    fetchPlan();
+    fetchProfile();
+    // "Minha conta" avisa quando nome ou foto mudam (lib/avatar.ts).
+    window.addEventListener(PROFILE_UPDATED_EVENT, fetchProfile);
+    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, fetchProfile);
   }, []);
 
   // Close menu on outside click
@@ -109,8 +122,17 @@ export default function AppLayout({
                 className="text-muted-foreground hover:text-foreground gap-1"
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
+                aria-label="Menu da conta"
               >
-                <User className="size-4" />
+                {avatar ? (
+                  <UserAvatar
+                    src={avatar.src}
+                    name={avatar.name}
+                    className="size-6 text-[10px]"
+                  />
+                ) : (
+                  <User className="size-4" />
+                )}
                 <ChevronDown className="size-3" />
               </Button>
 

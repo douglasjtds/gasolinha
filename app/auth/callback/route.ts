@@ -7,6 +7,9 @@ export async function GET(request: Request) {
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
   const next = searchParams.get("next") ?? "/dashboard";
+  // Link de redefinição de senha que falha não é "falha ao entrar com Google":
+  // a mensagem certa manda pedir outro link.
+  const isRecovery = type === "recovery" || next === "/redefinir-senha";
 
   const supabase = await createClient();
 
@@ -15,7 +18,9 @@ export async function GET(request: Request) {
     if (!error) {
       return NextResponse.redirect(`${origin}${next}`);
     }
-    return NextResponse.redirect(`${origin}/login?error=oauth_failed`);
+    return NextResponse.redirect(
+      `${origin}/login?error=${isRecovery ? "recovery_failed" : "oauth_failed"}`
+    );
   }
 
   if (tokenHash && type) {
@@ -26,7 +31,9 @@ export async function GET(request: Request) {
     if (!error) {
       return NextResponse.redirect(`${origin}${next}`);
     }
-    return NextResponse.redirect(`${origin}/login?error=otp_failed`);
+    return NextResponse.redirect(
+      `${origin}/login?error=${isRecovery ? "recovery_failed" : "otp_failed"}`
+    );
   }
 
   return NextResponse.redirect(`${origin}/login?error=missing_params`);
