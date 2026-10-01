@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +17,6 @@ export default function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -57,11 +55,22 @@ export default function AppLayout({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuOpen]);
 
+  // Sai para a landing, não para /login: com o app instalado abrindo direto no
+  // dashboard, o logout virou o único caminho natural de volta para a página
+  // de marketing (preços, FAQ). Quem quer só reentrar tem o "Entrar" lá.
+  //
+  // Navegação dura, não router.push: a landing monta o PwaRedirect, que lê a
+  // sessão para decidir se manda o app instalado para o dashboard. Numa
+  // navegação client-side ele corria com o signOut e às vezes ainda lia a
+  // sessão antiga — o usuário pedia para sair e era rebatido para /dashboard,
+  // de onde o middleware o jogava em /login. Recarregar a página reconstrói o
+  // cliente Supabase a partir dos cookies já limpos, e de quebra descarta todo
+  // o estado da sessão anterior.
   const handleLogout = async () => {
     const supabase = createClient();
     clearCache("gasolinha:cache:");
     await supabase.auth.signOut();
-    router.push("/login");
+    window.location.assign("/");
   };
 
   return (

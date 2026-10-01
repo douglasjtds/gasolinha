@@ -1,5 +1,5 @@
 import { test, expect } from "./helpers/fixtures";
-import { storageStatePath } from "./helpers/admin";
+import { loadUsers, storageStatePath } from "./helpers/admin";
 
 const LANDING_H1 = "Saiba exatamente quanto seu carro gasta";
 
@@ -55,6 +55,43 @@ test.describe("com sessão", () => {
     ).toBeVisible();
     // O redirect é assíncrono (lê a sessão antes de decidir); a espera dá
     // tempo dele acontecer, para o teste falhar se acontecer.
+    await page.waitForTimeout(2_000);
+    await expect(page).toHaveURL(/\/$/);
+  });
+});
+
+test.describe("logout", () => {
+  // Faz o próprio login em vez de herdar o storageState: signOut() é global e
+  // revoga o refresh token no servidor, então uma sessão pré-gravada serve uma
+  // vez só — em retry ou repeat o teste cairia em /login sem menu "Sair".
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  // Um teste só, e em standalone: é a combinação de risco. Sair no app
+  // instalado cai na landing, onde o PwaRedirect roda — se ele ainda lesse a
+  // sessão como válida, rebateria o usuário para o dashboard logo depois de
+  // ele pedir para sair.
+  test("sair no app instalado leva para a landing e fica lá", async ({
+    page,
+  }) => {
+    const { logout } = loadUsers();
+    await fingirAppInstalado(page);
+
+    await page.goto("/login");
+    await page.locator("#email").fill(logout.email);
+    await page.locator("#password").fill(logout.password);
+    await page.getByRole("button", { name: "Entrar" }).click();
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
+
+    // Escopado no header: o botão do Next.js Dev Tools também é aria-haspopup.
+    await page.getByRole("banner").locator('[aria-haspopup="menu"]').click();
+    await page.getByRole("menuitem", { name: "Sair" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: LANDING_H1 })
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Sem esperar, um rebote do PwaRedirect passaria batido.
     await page.waitForTimeout(2_000);
     await expect(page).toHaveURL(/\/$/);
   });
