@@ -246,6 +246,29 @@ export function computeRemindersForMaintenance(
   return alerts;
 }
 
+function isLaterThan(a: Maintenance, b: Maintenance): boolean {
+  if (a.date !== b.date) return a.date > b.date;
+  return a.odometer > b.odometer;
+}
+
+/**
+ * Um lembrete deixa de valer quando o serviço foi feito de novo: existe uma
+ * manutenção posterior que inclui o mesmo tipo. Sem isso, o lembrete da
+ * manutenção antiga continuaria alertando para sempre.
+ */
+export function isReminderSuperseded(
+  maintenance: Maintenance,
+  reminderType: MaintenanceType,
+  all: Maintenance[]
+): boolean {
+  return all.some(
+    (other) =>
+      other.id !== maintenance.id &&
+      other.types.includes(reminderType) &&
+      isLaterThan(other, maintenance)
+  );
+}
+
 export function getPendingAlerts(
   maintenances: Maintenance[],
   currentOdometer: number | null,
@@ -253,7 +276,26 @@ export function getPendingAlerts(
 ): MaintenanceAlert[] {
   return maintenances
     .flatMap((m) => computeRemindersForMaintenance(m, currentOdometer, today))
-    .filter((a) => a.status !== "none");
+    .filter(
+      (a) =>
+        a.status !== "none" &&
+        !isReminderSuperseded(a.maintenance, a.reminderType, maintenances)
+    );
+}
+
+/**
+ * Lembretes depois de "já fiz" sem registrar a manutenção: o tipo recebe a
+ * nova meta ou some. Sem nenhum lembrete sobrando, vira `null`, como no form.
+ */
+export function replaceReminder(
+  reminders: MaintenanceReminders | null,
+  reminderType: MaintenanceType,
+  next: MaintenanceReminder | null
+): MaintenanceReminders | null {
+  const result: MaintenanceReminders = { ...(reminders ?? {}) };
+  if (next) result[reminderType] = next;
+  else delete result[reminderType];
+  return Object.keys(result).length > 0 ? result : null;
 }
 
 // --- Form utilities ---

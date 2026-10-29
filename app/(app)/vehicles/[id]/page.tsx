@@ -20,6 +20,7 @@ import {
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
 import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
+import { MaintenanceDoneDialog } from "@/components/maintenance-done-dialog";
 import {
   getRecalculationAfterDelete,
   getAvgConsumption,
@@ -47,6 +48,7 @@ import {
   getPendingAlerts,
   normalizeMaintenance,
   type Maintenance,
+  type MaintenanceAlert,
 } from "@/lib/maintenance";
 import {
   Car,
@@ -129,6 +131,7 @@ export default function VehicleDetailPage() {
   const [deletingMaintenance, setDeletingMaintenance] = useState(false);
   const [detailMaintenanceTarget, setDetailMaintenanceTarget] =
     useState<Maintenance | null>(null);
+  const [doneTarget, setDoneTarget] = useState<MaintenanceAlert | null>(null);
   const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
   const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
@@ -389,6 +392,29 @@ export default function VehicleDetailPage() {
     router.replace("/dashboard");
   }, [vehicle, vehicleId, router]);
 
+  const handleMarkedDone = useCallback(
+    (updated: Maintenance) => {
+      let nextMaintenances: Maintenance[] = [];
+      setMaintenances((prev) => {
+        const next = prev.map((m) => (m.id === updated.id ? updated : m));
+        nextMaintenances = next;
+        return next;
+      });
+
+      if (vehicle) {
+        writeCache(`gasolinha:cache:vehicle:${vehicleId}`, {
+          vehicle,
+          refuels,
+          maintenances: nextMaintenances,
+        });
+      }
+
+      toast.success("Manutenção marcada como feita.");
+      setDoneTarget(null);
+    },
+    [vehicle, vehicleId, refuels]
+  );
+
   const currentOdometer = useMemo(() => {
     const fromRefuels = refuels.length > 0 ? Number(refuels[0].odometer) : 0;
     const fromMaint =
@@ -526,7 +552,19 @@ export default function VehicleDetailPage() {
       )}
 
       {/* Maintenance alert card */}
-      <MaintenanceAlertCard alerts={pendingAlerts} />
+      <MaintenanceAlertCard alerts={pendingAlerts} onSelect={setDoneTarget} />
+      <MaintenanceDoneDialog
+        key={
+          doneTarget
+            ? `${doneTarget.maintenance.id}-${doneTarget.reminderType}`
+            : "none"
+        }
+        alert={doneTarget}
+        vehicleId={vehicleId}
+        currentOdometer={currentOdometer}
+        onClose={() => setDoneTarget(null)}
+        onMarkedDone={handleMarkedDone}
+      />
 
       {/* Segmented control */}
       <div

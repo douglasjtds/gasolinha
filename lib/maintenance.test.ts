@@ -4,9 +4,11 @@ import {
   computeRemindersForMaintenance,
   getPendingAlerts,
   isMaintenanceType,
+  isReminderSuperseded,
   isReminderable,
   normalizeMaintenance,
   parseDecimal,
+  replaceReminder,
   sanitizeDecimal,
   type Maintenance,
   type MaintenanceReminders,
@@ -200,6 +202,76 @@ describe("getPendingAlerts", () => {
 
   test("lista vazia devolve lista vazia", () => {
     assert.deepEqual(getPendingAlerts([], ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("descarta o lembrete já superado por uma manutenção mais nova", () => {
+    const antiga = manutencao(
+      { oil_change: { odometer: 9_500, date: null } },
+      { id: "antiga" }
+    );
+    const nova = manutencao(null, { id: "nova", date: "2026-02-20" });
+
+    assert.deepEqual(getPendingAlerts([nova, antiga], ODOMETRO_ATUAL, HOJE), []);
+  });
+});
+
+describe("isReminderSuperseded", () => {
+  const antiga = manutencao(
+    { oil_change: { odometer: 9_500, date: null } },
+    { id: "antiga" }
+  );
+
+  test("manutenção posterior do mesmo tipo supera o lembrete", () => {
+    const nova = manutencao(null, { id: "nova", date: "2026-02-20" });
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, nova]), true);
+  });
+
+  test("manutenção posterior de outro tipo não supera", () => {
+    const pneus = manutencao(null, {
+      id: "pneus",
+      date: "2026-02-20",
+      types: ["tire_change"],
+    });
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, pneus]), false);
+  });
+
+  test("manutenção anterior do mesmo tipo não supera", () => {
+    const velha = manutencao(null, { id: "velha", date: "2025-12-01" });
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, velha]), false);
+  });
+
+  test("na mesma data, desempata pelo odômetro", () => {
+    const depois = manutencao(null, { id: "depois", odometer: 9_100 });
+    const antes = manutencao(null, { id: "antes", odometer: 8_900 });
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, depois]), true);
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, antes]), false);
+  });
+});
+
+describe("replaceReminder", () => {
+  const ambos: MaintenanceReminders = {
+    oil_change: { odometer: 9_500, date: null },
+    general_inspection: { odometer: null, date: "2026-06-01" },
+  };
+
+  test("troca a meta só do tipo pedido", () => {
+    assert.deepEqual(
+      replaceReminder(ambos, "oil_change", { odometer: 15_000, date: null }),
+      { ...ambos, oil_change: { odometer: 15_000, date: null } }
+    );
+  });
+
+  test("sem nova meta, remove o tipo e mantém os outros", () => {
+    assert.deepEqual(replaceReminder(ambos, "oil_change", null), {
+      general_inspection: ambos.general_inspection,
+    });
+  });
+
+  test("sem nenhum lembrete sobrando, devolve null", () => {
+    assert.equal(
+      replaceReminder({ oil_change: ambos.oil_change }, "oil_change", null),
+      null
+    );
   });
 });
 
