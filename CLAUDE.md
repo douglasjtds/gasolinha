@@ -8,14 +8,15 @@ Gasolinha is a mobile-first PWA for fuel consumption tracking. Brazilian motoris
 
 ## Commands
 
-All commands run from the repo root (where `package.json` lives):
+All commands run from the repo root (where `package.json` lives). Package manager is **pnpm** (version pinned in `packageManager`); don't use npm/yarn — it would create a competing lockfile. Builds of native deps are allowed in `pnpm-workspace.yaml` (`allowBuilds`).
 
 ```bash
-npm run dev      # Start dev server (localhost:3000)
-npm run build    # Production build
-npm run lint     # ESLint (flat config, eslint.config.mjs)
-npm test         # Testes unitários (node:test), sem infraestrutura
-npm run test:e2e # Playwright E2E (sobe o dev server sozinho)
+pnpm install     # Instalar dependências (pnpm é o gerenciador padrão)
+pnpm dev         # Start dev server (localhost:3000)
+pnpm build       # Production build
+pnpm lint        # ESLint (flat config, eslint.config.mjs)
+pnpm test        # Testes unitários (node:test), sem infraestrutura
+pnpm test:e2e    # Playwright E2E (sobe o dev server sozinho)
 ```
 
 **Testes, duas camadas:**
@@ -23,7 +24,7 @@ npm run test:e2e # Playwright E2E (sobe o dev server sozinho)
 - **Unitários** — `node:test` nativo, sem dependência nem runner externo. Arquivos `lib/*.test.ts`, ao lado do fonte. Cobrem só função pura: verificação de webhook, alertas de manutenção, cálculo de km/L e expiração de plano. Rodam em menos de um segundo, sem banco, servidor ou segredo. É o que roda em CI.
 - **E2E** — Playwright (`e2e/`, config em `playwright.config.ts`). Cobrem fluxo de UI e as regras que vivem no Postgres (RLS e triggers de limite).
 
-O `npm test` precisa de duas coisas no script, e as duas são obrigatórias (ver `test/setup.mjs`): `--conditions=react-server`, porque `server-only` lança ao ser importado fora desse contexto, e `--import ./test/setup.mjs`, que resolve o alias `@/` e a extensão dos arquivos — o Node não lê `paths` do tsconfig. Requer Node >= 22.18 (type stripping nativo).
+O `pnpm test` precisa de duas coisas no script, e as duas são obrigatórias (ver `test/setup.mjs`): `--conditions=react-server`, porque `server-only` lança ao ser importado fora desse contexto, e `--import ./test/setup.mjs`, que resolve o alias `@/` e a extensão dos arquivos — o Node não lê `paths` do tsconfig. Requer Node >= 22.18 (type stripping nativo).
 
 Os testes E2E criam e apagam os próprios usuários no Supabase de **dev** a cada execução, via `SUPABASE_SERVICE_ROLE_KEY` — sem ela o setup falha. Isso existe porque os limites de plano são contados do banco por trigger: dados residuais de um run fariam o próximo cair na tela de upsell. Ver `e2e/helpers/admin.ts`. Por isso o E2E **não** roda em CI (`.github/workflows/ci.yml` faz lint + `tsc --noEmit` + unitários).
 
@@ -75,7 +76,7 @@ Enforced by **Postgres triggers**, not RLS — see `supabase/schema.sql` §7. Th
 ## Key Conventions
 
 - **Path alias:** `@/*` maps to the repo root (tsconfig paths)
-- **shadcn/ui:** Components in `components/ui/`, added via `npx shadcn add <component>`
+- **shadcn/ui:** Components in `components/ui/`, added via `pnpm dlx shadcn add <component>`
 - **CSS theming:** Custom color tokens in `app/globals.css` (:root and .dark) — primary = Shell red `#DD1D21`, secondary = yellow `#FBBC05`
 - **Font:** Inter via `next/font/google`; use `tabular-nums` for all numeric data
 - **Icons:** Lucide React

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { UpsellScreen } from "@/components/upsell-screen";
 import {
@@ -9,7 +9,13 @@ import {
   type AttachmentChanges,
 } from "@/components/maintenance-form";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
-import type { ParsedMaintenance } from "@/lib/maintenance";
+import {
+  isMaintenanceType,
+  isReminderable,
+  type MaintenanceFormValues,
+  type ParsedMaintenance,
+} from "@/lib/maintenance";
+import { getBrasiliaToday } from "@/lib/date";
 import { uploadAttachments } from "@/lib/maintenance-attachments";
 import { LoadErrorState } from "@/components/load-error";
 import {
@@ -31,6 +37,10 @@ export default function NewMaintenancePage() {
   const params = useParams();
   const router = useRouter();
   const vehicleId = params.id as string;
+  // Vem do "Registrar manutenção" do alerta: já abre com o tipo vencido.
+  const typeParam = useSearchParams().get("type");
+  const prefillType =
+    isMaintenanceType(typeParam) && isReminderable(typeParam) ? typeParam : null;
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [maintenanceCount, setMaintenanceCount] = useState(0);
@@ -234,6 +244,21 @@ export default function NewMaintenancePage() {
 
   if (!vehicle) return null;
 
+  const initialValues: MaintenanceFormValues | undefined = prefillType
+    ? {
+        types: [prefillType],
+        date: getBrasiliaToday(),
+        odometer: lastOdometer !== null ? String(lastOdometer) : "",
+        totalCost: "",
+        shop: "",
+        notes: "",
+        oilNextOdometer: "",
+        oilNextDate: "",
+        inspectionNextOdometer: "",
+        inspectionNextDate: "",
+      }
+    : undefined;
+
   return (
     <MaintenanceForm
       vehicle={vehicle}
@@ -241,6 +266,7 @@ export default function NewMaintenancePage() {
       submitLabel="Registrar manutenção"
       loadingLabel="Registrando..."
       successMessage="Manutenção registrada!"
+      initialValues={initialValues}
       lastOdometer={lastOdometer}
       onSubmit={handleSubmit}
     />

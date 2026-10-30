@@ -13,10 +13,39 @@ Dashboard › **Authentication › Emails**:
 | `invite-user.html` | Invite user | `{{ .ConfirmationURL }}` |
 | `magic-link.html` | Magic Link | `{{ .ConfirmationURL }}` |
 | `change-email.html` | Change Email Address | `{{ .ConfirmationURL }}` |
-| `reset-password.html` | Reset Password | `{{ .ConfirmationURL }}` |
+| `reset-password.html` | Reset Password | `{{ .RedirectTo }}`, `{{ .TokenHash }}` (ver abaixo) |
 | `reauthentication.html` | Reauthentication | `{{ .Token }}` |
 
 > Os **assuntos** dos emails são configurados no painel, não nestes arquivos.
+
+### Por que o Reset Password não usa `{{ .ConfirmationURL }}`
+
+O `ConfirmationURL` segue o fluxo PKCE: o link volta com um `code` que só pode
+ser trocado por sessão no **mesmo navegador** em que a redefinição foi pedida,
+porque é lá que fica guardado o code verifier. Quem pede no computador e abre o
+e-mail no celular cairia no login com "link expirou".
+
+Por isso o template monta o link à mão, com o `token_hash`:
+
+```
+{{ .RedirectTo }}&amp;token_hash={{ .TokenHash }}&amp;type=recovery
+```
+
+O `/auth/callback` (`app/auth/callback/route.ts`) valida o token com
+`verifyOtp`, que não depende do navegador, e redireciona para
+`/redefinir-senha`. O `&amp;` é o `&` escapado dentro do HTML.
+
+`{{ .RedirectTo }}` e não `{{ .SiteURL }}`: o projeto de dev atende tanto o
+localhost quanto o dev publicado, e o Site URL é um só. O `RedirectTo` é o
+endereço que o app passa no `resetPasswordForEmail`
+(`components/auth/forgot-password-form.tsx`), ou seja,
+`{origem}/auth/callback?next=/redefinir-senha`. O link volta para onde a
+pessoa pediu, e por isso o restante da URL começa com `&`, não com `?`.
+
+⚠️ Cada origem precisa estar em **Authentication › URL Configuration ›
+Redirect URLs** (ex.: `http://localhost:3000/**` e o domínio publicado
+`/**`). Fora da lista, o Supabase troca o `RedirectTo` pelo Site URL puro e o
+link sai quebrado, sem o `/auth/callback`.
 
 Os templates precisam ser colados nos **dois projetos** Supabase: o de dev
 (`srhxjndjehppknaxhdsm`) e o `gasolinha-prod`.
