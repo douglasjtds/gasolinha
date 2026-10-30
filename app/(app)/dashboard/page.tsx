@@ -312,8 +312,12 @@ export default function DashboardPage() {
               <Link
                 href={`/vehicles/${vehicle.id}`}
                 onClick={(e) => {
-                  // Com algum card aberto, o toque só fecha — não navega
-                  if (openRowId) e.preventDefault();
+                  // Com algum card aberto, o toque só fecha o aberto — não
+                  // navega, mesmo que o toque seja em outro card
+                  if (openRowId) {
+                    e.preventDefault();
+                    rowRefs.current.get(openRowId)?.close();
+                  }
                 }}
               >
                 <Card className="transition-colors hover:bg-muted/50 cursor-pointer">

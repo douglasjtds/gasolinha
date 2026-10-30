@@ -246,6 +246,15 @@ describe("isReminderSuperseded", () => {
     assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, depois]), true);
     assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, antes]), false);
   });
+
+  test("com mesma data e mesmo km, desempata pela ordem de registro", () => {
+    const refeita = manutencao(null, {
+      id: "refeita",
+      created_at: "2026-01-15T18:00:00Z",
+    });
+    assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, refeita]), true);
+    assert.equal(isReminderSuperseded(refeita, "oil_change", [antiga, refeita]), false);
+  });
 });
 
 describe("replaceReminder", () => {

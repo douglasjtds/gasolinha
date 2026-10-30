@@ -27,6 +27,8 @@ type SwipeableRowProps = {
 const RIGHT_SWIPE_MAX = 80;
 const RIGHT_SWIPE_RESISTANCE = 0.5;
 const RIGHT_SWIPE_THRESHOLD = 30;
+// Mesmo breakpoint do `sm:hidden` das ações: a partir dele não há o que revelar.
+const ACTIONS_HIDDEN_QUERY = "(min-width: 640px)";
 
 const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
   function SwipeableRow(
@@ -42,6 +44,7 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
     const currentXRef = useRef(0);
     const directionLockedRef = useRef<"horizontal" | "vertical" | null>(null);
     const justSwipedRightRef = useRef(false);
+    const actionsHiddenRef = useRef(false);
 
     const snapTo = useCallback(
       (target: number) => {
@@ -68,6 +71,7 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
       startXRef.current = touch.clientX;
       startYRef.current = touch.clientY;
       directionLockedRef.current = null;
+      actionsHiddenRef.current = window.matchMedia(ACTIONS_HIDDEN_QUERY).matches;
       setIsDragging(true);
     }, [disabled]);
 
@@ -99,7 +103,8 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
           // Allow rubber-band right swipe with resistance
           clamped = Math.min(RIGHT_SWIPE_MAX, raw * RIGHT_SWIPE_RESISTANCE);
         } else {
-          clamped = Math.max(-actionsWidth, Math.min(0, raw));
+          const minX = actionsHiddenRef.current ? 0 : -actionsWidth;
+          clamped = Math.max(minX, Math.min(0, raw));
         }
 
         currentXRef.current = clamped;
