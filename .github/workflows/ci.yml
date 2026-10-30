@@ -18,20 +18,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Versão do pnpm vem do "packageManager" no package.json.
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           # O runner de teste roda .test.ts direto, por type stripping nativo.
           # Precisa de Node >= 22.18 (ver "engines" no package.json).
           node-version: 24
-          cache: npm
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
-      - run: npm run lint
+      - run: pnpm lint
 
-      - run: npx tsc --noEmit
+      - run: pnpm exec tsc --noEmit
 
       # Testes unitários: só função pura, sem banco, servidor ou segredo.
-      # O e2e (npm run test:e2e) fica de fora de propósito — precisa de
+      # O e2e (pnpm test:e2e) fica de fora de propósito — precisa de
       # SUPABASE_SERVICE_ROLE_KEY e de um Supabase de pé.
-      - run: npm test
+      - run: pnpm test
