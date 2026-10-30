@@ -59,7 +59,23 @@ export function MaintenanceDoneDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const typeLabel = alert ? MAINTENANCE_TYPE_LABELS[alert.reminderType] : "";
+  // O dialog fica montado para a animação de saída rodar. Durante ela o
+  // `alert` já é null, então o conteúdo usa o último alerta aberto, e o
+  // estado interno zera a cada nova abertura.
+  const [prevAlert, setPrevAlert] = useState(alert);
+  const [shown, setShown] = useState(alert);
+  if (alert !== prevAlert) {
+    setPrevAlert(alert);
+    if (alert) {
+      setShown(alert);
+      setStep("choose");
+      setNextOdometer("");
+      setNextDate("");
+      setError("");
+    }
+  }
+
+  const typeLabel = shown ? MAINTENANCE_TYPE_LABELS[shown.reminderType] : "";
 
   const handleClose = () => {
     if (saving) return;
@@ -67,11 +83,11 @@ export function MaintenanceDoneDialog({
   };
 
   const save = async (next: MaintenanceReminder | null) => {
-    if (!alert) return;
+    if (!shown) return;
     setError("");
     setSaving(true);
 
-    const { maintenance, reminderType } = alert;
+    const { maintenance, reminderType } = shown;
     const reminders = replaceReminder(
       maintenance.reminders,
       reminderType,
@@ -153,7 +169,7 @@ export function MaintenanceDoneDialog({
               <Button
                 onClick={() =>
                   router.push(
-                    `/vehicles/${vehicleId}/maintenance/new?type=${alert?.reminderType}`
+                    `/vehicles/${vehicleId}/maintenance/new?type=${shown?.reminderType}`
                   )
                 }
                 className="active:scale-[0.98] transition-all"

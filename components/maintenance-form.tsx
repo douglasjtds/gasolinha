@@ -55,7 +55,7 @@ export type AttachmentChanges = {
   removed: MaintenanceAttachment[];
 };
 
-const EMPTY_VALUES: Omit<MaintenanceFormValues, "date"> = {
+export const EMPTY_VALUES: Omit<MaintenanceFormValues, "date"> = {
   types: ["oil_change"],
   odometer: "",
   totalCost: "",

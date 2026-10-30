@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { UpsellScreen } from "@/components/upsell-screen";
 import {
+  EMPTY_VALUES,
   MaintenanceForm,
   type AttachmentChanges,
 } from "@/components/maintenance-form";
@@ -244,19 +245,10 @@ export default function NewMaintenancePage() {
 
   if (!vehicle) return null;
 
+  // Só o tipo vem do alerta. O odômetro fica vazio: o último registro quase
+  // nunca é o km do serviço, e o form já mostra ele como referência.
   const initialValues: MaintenanceFormValues | undefined = prefillType
-    ? {
-        types: [prefillType],
-        date: getBrasiliaToday(),
-        odometer: lastOdometer !== null ? String(lastOdometer) : "",
-        totalCost: "",
-        shop: "",
-        notes: "",
-        oilNextOdometer: "",
-        oilNextDate: "",
-        inspectionNextOdometer: "",
-        inspectionNextDate: "",
-      }
+    ? { ...EMPTY_VALUES, date: getBrasiliaToday(), types: [prefillType] }
     : undefined;
 
   return (

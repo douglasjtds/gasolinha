@@ -248,7 +248,9 @@ export function computeRemindersForMaintenance(
 
 function isLaterThan(a: Maintenance, b: Maintenance): boolean {
   if (a.date !== b.date) return a.date > b.date;
-  return a.odometer > b.odometer;
+  if (a.odometer !== b.odometer) return a.odometer > b.odometer;
+  // Mesma data e mesmo km: quem foi registrado depois é o serviço refeito.
+  return a.created_at > b.created_at;
 }
 
 /**

@@ -44,8 +44,16 @@ pessoa pediu, e por isso o restante da URL começa com `&`, não com `?`.
 
 ⚠️ Cada origem precisa estar em **Authentication › URL Configuration ›
 Redirect URLs** (ex.: `http://localhost:3000/**` e o domínio publicado
-`/**`). Fora da lista, o Supabase troca o `RedirectTo` pelo Site URL puro e o
-link sai quebrado, sem o `/auth/callback`.
+`/**`). Fora da lista (um preview da Vercel, por exemplo), o Supabase troca o
+`RedirectTo` pelo Site URL puro. Para o link não sair quebrado nesse caso, o
+template compara os dois e, quando são iguais, monta o caminho do callback a
+partir do `{{ .SiteURL }}`:
+
+```
+{{ if eq .RedirectTo .SiteURL }}{{ .SiteURL }}/auth/callback?next=/redefinir-senha{{ else }}{{ .RedirectTo }}{{ end }}&amp;token_hash=...
+```
+
+A pessoa cai no Site URL, não na origem em que pediu, mas consegue redefinir.
 
 Os templates precisam ser colados nos **dois projetos** Supabase: o de dev
 (`srhxjndjehppknaxhdsm`) e o `gasolinha-prod`.

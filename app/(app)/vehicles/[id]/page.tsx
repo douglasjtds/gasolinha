@@ -394,12 +394,12 @@ export default function VehicleDetailPage() {
 
   const handleMarkedDone = useCallback(
     (updated: Maintenance) => {
-      let nextMaintenances: Maintenance[] = [];
-      setMaintenances((prev) => {
-        const next = prev.map((m) => (m.id === updated.id ? updated : m));
-        nextMaintenances = next;
-        return next;
-      });
+      // Monta a lista fora do updater: o React não garante rodar o updater na
+      // hora, e o writeCache gravaria a lista ainda vazia.
+      const nextMaintenances = maintenances.map((m) =>
+        m.id === updated.id ? updated : m
+      );
+      setMaintenances(nextMaintenances);
 
       if (vehicle) {
         writeCache(`gasolinha:cache:vehicle:${vehicleId}`, {
@@ -412,7 +412,7 @@ export default function VehicleDetailPage() {
       toast.success("Manutenção marcada como feita.");
       setDoneTarget(null);
     },
-    [vehicle, vehicleId, refuels]
+    [vehicle, vehicleId, refuels, maintenances]
   );
 
   const currentOdometer = useMemo(() => {
@@ -554,11 +554,6 @@ export default function VehicleDetailPage() {
       {/* Maintenance alert card */}
       <MaintenanceAlertCard alerts={pendingAlerts} onSelect={setDoneTarget} />
       <MaintenanceDoneDialog
-        key={
-          doneTarget
-            ? `${doneTarget.maintenance.id}-${doneTarget.reminderType}`
-            : "none"
-        }
         alert={doneTarget}
         vehicleId={vehicleId}
         currentOdometer={currentOdometer}
