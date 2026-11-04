@@ -19,6 +19,8 @@ import { test as base, expect } from "@playwright/test";
  *    dispensado tira ele do caminho.
  * 4. O aviso de novidade do GNV idem. Ele fica dispensado por padrão; o spec
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
+ * 5. O aviso de novidade do resumo de abastecimentos selecionados, na tela do
+ *    veículo, segue o mesmo esquema: `hideSelectionSummaryNotice: false` liga.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -27,10 +29,19 @@ import { test as base, expect } from "@playwright/test";
  * Anexar console, pageerror e requisições falhas ao relatório transforma esse
  * tipo de falha em algo diagnosticável sem ter que reproduzir.
  */
-export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>({
+export const test = base.extend<{
+  preparedPage: void;
+  hideGnvNotice: boolean;
+  hideSelectionSummaryNotice: boolean;
+}>({
   hideGnvNotice: [true, { option: true }],
+  hideSelectionSummaryNotice: [true, { option: true }],
   preparedPage: [
-    async ({ context, page, hideGnvNotice }, use, testInfo) => {
+    async (
+      { context, page, hideGnvNotice, hideSelectionSummaryNotice },
+      use,
+      testInfo
+    ) => {
       const problemas: string[] = [];
 
       page.on("pageerror", (erro) => {
@@ -59,7 +70,7 @@ export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>(
         }
       });
 
-      await context.addInitScript((esconderAvisoGnv) => {
+      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao }) => {
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -81,10 +92,16 @@ export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>(
               String(Date.now())
             );
           }
+          if (esconderAvisoSelecao) {
+            window.localStorage.setItem(
+              "gasolinha:selection-summary-notice-done",
+              String(Date.now())
+            );
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      }, hideGnvNotice);
+      }, { esconderAvisoGnv: hideGnvNotice, esconderAvisoSelecao: hideSelectionSummaryNotice });
 
       await use();
 
