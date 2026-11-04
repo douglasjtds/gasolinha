@@ -31,6 +31,10 @@ import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RefuelSelectionSummaryDialog } from "@/components/refuel-selection-summary-dialog";
+import {
+  SelectionSummaryNotice,
+  markSelectionSummaryNoticeDone,
+} from "@/components/selection-summary-notice";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
@@ -273,6 +277,7 @@ export default function VehicleDetailPage() {
     if (openRowId) rowRefs.current.get(openRowId)?.close();
     setOpenRowId(null);
     setSelectionMode(true);
+    markSelectionSummaryNoticeDone();
   }, [openRowId]);
 
   const toggleSelected = useCallback((id: string) => {
@@ -675,6 +680,12 @@ export default function VehicleDetailPage() {
 
           {/* Refuel History */}
           <div>
+            {!selectionMode && (
+              <SelectionSummaryNotice
+                eligible={refuels.length >= 2}
+                onTry={enterSelection}
+              />
+            )}
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold">
                 Abastecimentos
