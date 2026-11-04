@@ -25,9 +25,12 @@ import {
   getRecalculationAfterDelete,
   getAvgConsumption,
   getAvgMonthlySpending,
+  getSelectionSummary,
 } from "@/lib/refuel-calculations";
 import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RefuelSelectionSummaryDialog } from "@/components/refuel-selection-summary-dialog";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
@@ -139,6 +142,9 @@ export default function VehicleDetailPage() {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<Refuel | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
   const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
@@ -256,6 +262,27 @@ export default function VehicleDetailPage() {
     },
     [openRowId]
   );
+
+  const exitSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setSummaryOpen(false);
+  }, []);
+
+  const enterSelection = useCallback(() => {
+    if (openRowId) rowRefs.current.get(openRowId)?.close();
+    setOpenRowId(null);
+    setSelectionMode(true);
+  }, [openRowId]);
+
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const handleDelete = useCallback(async () => {
     if (!deleteTarget) return;
@@ -583,7 +610,10 @@ export default function VehicleDetailPage() {
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (tab.id !== activeTab) exitSelection();
+                setActiveTab(tab.id);
+              }}
               className={`relative flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
                 isSelected
                   ? "bg-white text-foreground shadow-sm"
@@ -645,14 +675,26 @@ export default function VehicleDetailPage() {
 
           {/* Refuel History */}
           <div>
-            <h2 className="text-base font-semibold mb-3">
-              Abastecimentos
-              {refuels.length > 0 && (
-                <span className="text-muted-foreground font-normal text-sm ml-2">
-                  ({refuels.length})
-                </span>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-semibold">
+                Abastecimentos
+                {refuels.length > 0 && (
+                  <span className="text-muted-foreground font-normal text-sm ml-2">
+                    ({refuels.length})
+                  </span>
+                )}
+              </h2>
+              {refuels.length >= 2 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={selectionMode ? exitSelection : enterSelection}
+                  className="text-muted-foreground -mr-2"
+                >
+                  {selectionMode ? "Cancelar" : "Selecionar"}
+                </Button>
               )}
-            </h2>
+            </div>
 
             {refuels.length === 0 ? (
               <Card>
@@ -672,12 +714,20 @@ export default function VehicleDetailPage() {
               </Card>
             ) : (
           <div className="space-y-2">
-            <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
-              Toque para ver detalhes · arraste ← para editar
-            </p>
-            <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
-              Clique em um item para ver os detalhes
-            </p>
+            {selectionMode ? (
+              <p className="text-[11px] text-muted-foreground mb-2">
+                Toque para marcar os abastecimentos
+              </p>
+            ) : (
+              <>
+                <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
+                  Toque para ver detalhes · arraste ← para editar
+                </p>
+                <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
+                  Clique em um item para ver os detalhes
+                </p>
+              </>
+            )}
             {refuels.map((refuel) => (
               <SwipeableRow
                 key={refuel.id}
@@ -690,6 +740,7 @@ export default function VehicleDetailPage() {
                   setOpenRowId((prev) => (prev === refuel.id ? null : prev))
                 }
                 onSwipeRight={() => setDetailTarget(refuel)}
+                disabled={selectionMode}
                 actions={
                   <>
                     <Link
@@ -711,12 +762,28 @@ export default function VehicleDetailPage() {
               >
                 <Card
                   size="sm"
-                  className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
-                  onClick={() => { if (openRowId) return; setDetailTarget(refuel); }}
+                  className={`group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40 ${
+                    selectionMode && selectedIds.has(refuel.id)
+                      ? "border-primary/60 bg-primary/5"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    if (selectionMode) return toggleSelected(refuel.id);
+                    if (openRowId) return;
+                    setDetailTarget(refuel);
+                  }}
                 >
                   <CardContent>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-3">
+                        {selectionMode && (
+                          <Checkbox
+                            checked={selectedIds.has(refuel.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onCheckedChange={() => toggleSelected(refuel.id)}
+                            aria-label={`Selecionar abastecimento de ${formatDateBR(refuel.date)}`}
+                          />
+                        )}
                         <div className="rounded-lg bg-muted p-2">
                           <Fuel className="size-4 text-muted-foreground" />
                         </div>
@@ -742,7 +809,7 @@ export default function VehicleDetailPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         {/* Desktop hover actions */}
-                        <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                        <div className={`${selectionMode ? "hidden" : "hidden sm:flex"} items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity`}>
                           <Link
                             href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
                             onClick={(e) => e.stopPropagation()}
@@ -781,6 +848,31 @@ export default function VehicleDetailPage() {
           </div>
         )}
           </div>
+
+          {selectionMode && (
+            <div className="sticky bottom-3 z-10 mt-4 rounded-xl border bg-background/95 px-4 py-3 shadow-sm backdrop-blur supports-backdrop-filter:bg-background/80">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  {selectedIds.size}{" "}
+                  {selectedIds.size === 1 ? "selecionado" : "selecionados"}
+                </span>
+                <Button
+                  disabled={selectedIds.size === 0}
+                  onClick={() => setSummaryOpen(true)}
+                >
+                  Ver resumo
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <RefuelSelectionSummaryDialog
+            summary={getSelectionSummary(
+              refuels.filter((r) => selectedIds.has(r.id))
+            )}
+            open={summaryOpen}
+            onOpenChange={setSummaryOpen}
+          />
         </>
       )}
 

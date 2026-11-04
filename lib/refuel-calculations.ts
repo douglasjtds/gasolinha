@@ -100,3 +100,75 @@ export function getAvgConsumption(
   }
   return { perLiter: avg(liquid), perCubicMeter: avg(gas) };
 }
+
+type UnitTotals = { quantity: number; avgPrice: number };
+
+export type SelectionSummary = {
+  count: number;
+  firstDate: string | null;
+  lastDate: string | null;
+  totalCost: number;
+  kmDriven: number | null;
+  consumption: { perLiter: number | null; perCubicMeter: number | null };
+  liquid: UnitTotals | null;
+  gas: UnitTotals | null;
+  costPerKm: number | null;
+};
+
+// Resumo de um grupo de abastecimentos escolhido pelo usuário (ex.: uma viagem).
+// Consumo é ponderado (Σkm ÷ Σlitros), não a média simples dos km/L. Registros
+// "Base" (sem km_driven) entram no gasto e na quantidade, mas não nos km.
+export function getSelectionSummary(
+  refuels: Array<{
+    date: string;
+    fuel_type: string;
+    liters: number | string;
+    total_cost: number | string;
+    km_driven: number | string | null;
+  }>
+): SelectionSummary {
+  const acc = () => ({ qty: 0, cost: 0, kmQty: 0, km: 0 });
+  const liquid = acc();
+  const gas = acc();
+  let totalCost = 0;
+  let kmCost = 0;
+  let hasKm = false;
+  let firstDate: string | null = null;
+  let lastDate: string | null = null;
+
+  for (const r of refuels) {
+    const qty = Number(r.liters);
+    const cost = Number(r.total_cost);
+    const bucket = isGasFuel(r.fuel_type) ? gas : liquid;
+    bucket.qty += qty;
+    bucket.cost += cost;
+    totalCost += cost;
+    if (r.km_driven !== null) {
+      const km = Number(r.km_driven);
+      bucket.km += km;
+      bucket.kmQty += qty;
+      kmCost += cost;
+      hasKm = true;
+    }
+    if (firstDate === null || r.date < firstDate) firstDate = r.date;
+    if (lastDate === null || r.date > lastDate) lastDate = r.date;
+  }
+
+  const totals = (b: ReturnType<typeof acc>): UnitTotals | null =>
+    b.qty > 0 ? { quantity: b.qty, avgPrice: b.cost / b.qty } : null;
+  const ratio = (b: ReturnType<typeof acc>) =>
+    b.kmQty > 0 ? b.km / b.kmQty : null;
+  const kmDriven = hasKm ? liquid.km + gas.km : null;
+
+  return {
+    count: refuels.length,
+    firstDate,
+    lastDate,
+    totalCost,
+    kmDriven,
+    consumption: { perLiter: ratio(liquid), perCubicMeter: ratio(gas) },
+    liquid: totals(liquid),
+    gas: totals(gas),
+    costPerKm: kmDriven !== null && kmDriven > 0 ? kmCost / kmDriven : null,
+  };
+}
