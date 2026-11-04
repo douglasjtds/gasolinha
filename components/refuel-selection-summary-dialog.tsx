@@ -61,13 +61,13 @@ export function RefuelSelectionSummaryDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>
+          <DialogTitle className="tabular-nums">
             {summary.count}{" "}
             {summary.count === 1
               ? "abastecimento selecionado"
               : "abastecimentos selecionados"}
           </DialogTitle>
-          <DialogDescription>{period}</DialogDescription>
+          <DialogDescription className="tabular-nums">{period}</DialogDescription>
         </DialogHeader>
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
@@ -116,7 +116,16 @@ export function RefuelSelectionSummaryDialog({
             {gas && <p>{formatBRL(gas.avgPrice)}/m³</p>}
           </Item>
 
-          <Item label="Custo por km">
+          <Item
+            label="Custo por km"
+            info={
+              <>
+                Valor gasto nos registros com km rodados dividido por esses km.
+                Registros &quot;Base&quot; não têm km, então o custo deles fica
+                fora da conta, mas entra no total gasto.
+              </>
+            }
+          >
             {summary.costPerKm !== null
               ? `${formatBRL(summary.costPerKm)}/km`
               : "—"}

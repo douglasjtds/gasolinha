@@ -106,10 +106,8 @@ export function SelectionSummaryNotice({
         <div className="flex items-center gap-1 shrink-0">
           <Button
             size="sm"
-            onClick={() => {
-              markSelectionSummaryNoticeDone();
-              onTry();
-            }}
+            // onTry entra no modo seleção, que já marca o aviso como visto.
+            onClick={onTry}
           >
             Experimentar
           </Button>

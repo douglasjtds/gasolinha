@@ -206,4 +206,14 @@ describe("getSelectionSummary", () => {
     assert.equal(r.kmDriven, 830);
     assert.equal(r.liquid?.quantity, 62.5);
   });
+
+  test("km_driven ausente (undefined) conta como Base, sem virar NaN", () => {
+    const r = getSelectionSummary([
+      { date: "2026-10-12", fuel_type: "gasoline", liters: 30, total_cost: 180 },
+      sel("2026-10-13", 20, 120, 300),
+    ]);
+    assert.equal(r.kmDriven, 300);
+    assert.equal(r.consumption.perLiter, 15);
+    assert.equal(r.costPerKm, 120 / 300);
+  });
 });

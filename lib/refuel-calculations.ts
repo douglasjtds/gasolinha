@@ -124,7 +124,7 @@ export function getSelectionSummary(
     fuel_type: string;
     liters: number | string;
     total_cost: number | string;
-    km_driven: number | string | null;
+    km_driven?: number | string | null;
   }>
 ): SelectionSummary {
   const acc = () => ({ qty: 0, cost: 0, kmQty: 0, km: 0 });
@@ -143,7 +143,8 @@ export function getSelectionSummary(
     bucket.qty += qty;
     bucket.cost += cost;
     totalCost += cost;
-    if (r.km_driven !== null) {
+    // `!= null` cobre também undefined (linha incompleta, cache antigo).
+    if (r.km_driven != null) {
       const km = Number(r.km_driven);
       bucket.km += km;
       bucket.kmQty += qty;
