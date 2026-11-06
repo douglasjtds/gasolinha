@@ -142,13 +142,16 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
 
     return (
       <div className="relative overflow-hidden rounded-xl">
-        {/* Actions behind */}
-        <div
-          className="absolute inset-y-0 right-0 flex sm:hidden"
-          style={{ width: actionsWidth }}
-        >
-          {actions}
-        </div>
+        {/* Actions behind. Desabilitada, a linha não desliza: sem renderizar as
+            ações, um card com fundo translúcido não as deixa aparecer por baixo. */}
+        {!disabled && (
+          <div
+            className="absolute inset-y-0 right-0 flex sm:hidden"
+            style={{ width: actionsWidth }}
+          >
+            {actions}
+          </div>
+        )}
 
         {/* Sliding content */}
         <div
