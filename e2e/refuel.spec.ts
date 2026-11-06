@@ -132,6 +132,7 @@ async function seedTrecho() {
   await seedRefuel(admin, comVeiculo.id, v, {
     odometer: 10300, liters: 20, total_cost: 150, price_per_liter: 7.5,
     date: "2026-01-05", km_driven: 300, km_per_liter: 15,
+    notes: "Ida para Ouro Preto",
   });
   await seedRefuel(admin, comVeiculo.id, v, {
     odometer: 10800, liters: 50, total_cost: 300, price_per_liter: 6,
@@ -157,8 +158,16 @@ test.describe("resumo de abastecimentos selecionados", () => {
     // Card geral: média simples de 15 e 10.
     await expect(page.getByText("12.5")).toBeVisible();
 
+    // A observação aparece resumida na linha, para ajudar a achar a viagem.
+    await expect(
+      page.locator('[data-slot="card"]', { hasText: "20.0L" }).last()
+    ).toContainText("Ida para Ouro Preto");
+
     await page.getByRole("button", { name: "Selecionar" }).click();
     await expect(page.getByText("Toque para marcar os abastecimentos")).toBeVisible();
+    // As ações do swipe não ficam renderizadas por trás dos cards.
+    await expect(page.getByRole("link", { name: "Editar" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Excluir" })).toHaveCount(0);
 
     const verResumo = page.getByRole("button", { name: "Ver resumo" });
     await expect(verResumo).toBeDisabled();

@@ -798,8 +798,8 @@ export default function VehicleDetailPage() {
                   }}
                 >
                   <CardContent>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
                         {selecting && (
                           <Checkbox
                             checked={selectedIds.has(refuel.id)}
@@ -808,10 +808,10 @@ export default function VehicleDetailPage() {
                             aria-label={`Selecionar abastecimento de ${formatDateBR(refuel.date)}`}
                           />
                         )}
-                        <div className="rounded-lg bg-muted p-2">
+                        <div className="rounded-lg bg-muted p-2 shrink-0">
                           <Fuel className="size-4 text-muted-foreground" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium tabular-nums">
                               {Number(refuel.liters).toFixed(1)}
@@ -829,9 +829,17 @@ export default function VehicleDetailPage() {
                               <> · {Number(refuel.km_driven).toFixed(0)} km</>
                             )}
                           </p>
+                          {refuel.notes?.trim() && (
+                            <p
+                              className="text-[11px] text-muted-foreground/80 truncate"
+                              title={refuel.notes}
+                            >
+                              {refuel.notes}
+                            </p>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         {/* Desktop hover actions */}
                         <div className={`${selecting ? "hidden" : "hidden sm:flex"} items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity`}>
                           <Link
