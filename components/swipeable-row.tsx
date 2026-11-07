@@ -146,7 +146,14 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
             ações, um card com fundo translúcido não as deixa aparecer por baixo. */}
         {!disabled && (
           <div
-            className="absolute inset-y-0 right-0 flex sm:hidden"
+            className={`absolute inset-y-0 right-0 flex sm:hidden ${
+              // Fechada, as ações ficam ocultas: senão a cor delas vaza pelo
+              // antialias dos cantos arredondados do card por cima. O atraso
+              // espera o card terminar de voltar (mesmos 200ms do transform).
+              translateX === 0 && !isDragging
+                ? "invisible transition-[visibility] delay-200"
+                : ""
+            }`}
             style={{ width: actionsWidth }}
           >
             {actions}
@@ -160,7 +167,9 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
           onTouchEnd={handleTouchEnd}
           onClick={handleContentClick}
           style={{
-            transform: `translateX(${translateX}px)`,
+            // Em repouso, sem transform: uma camada composta dentro do pai
+            // overflow-hidden + rounded gera artefatos de recorte no WebKit (iOS).
+            transform: translateX !== 0 ? `translateX(${translateX}px)` : undefined,
             transition: isDragging ? "none" : "transform 200ms ease-out",
           }}
         >

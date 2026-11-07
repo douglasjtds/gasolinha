@@ -786,7 +786,7 @@ export default function VehicleDetailPage() {
               >
                 <Card
                   size="sm"
-                  className={`group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40 ${
+                  className={`group/row ring-inset cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40 ${
                     selecting && selectedIds.has(refuel.id)
                       ? "border-primary/60 bg-primary/5"
                       : ""
@@ -1028,7 +1028,7 @@ export default function VehicleDetailPage() {
                     >
                       <Card
                         size="sm"
-                        className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
+                        className="group/row ring-inset cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
                         onClick={() => {
                           if (openRowId) return;
                           setDetailMaintenanceTarget(maintenance);
