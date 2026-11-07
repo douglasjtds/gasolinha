@@ -165,9 +165,13 @@ test.describe("resumo de abastecimentos selecionados", () => {
 
     await page.getByRole("button", { name: "Selecionar" }).click();
     await expect(page.getByText("Toque para marcar os abastecimentos")).toBeVisible();
-    // As ações do swipe não ficam renderizadas por trás dos cards.
-    await expect(page.getByRole("link", { name: "Editar" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Excluir" })).toHaveCount(0);
+    // As ações do swipe não ficam renderizadas por trás dos cards. `exact`
+    // evita casar com "Excluir veículo" do cabeçalho; `includeHidden` porque,
+    // com o card fechado, as ações ficam `invisible` e o getByRole as ignoraria.
+    const swipeAction = (role: "link" | "button", name: string) =>
+      page.getByRole(role, { name, exact: true, includeHidden: true });
+    await expect(swipeAction("link", "Editar")).toHaveCount(0);
+    await expect(swipeAction("button", "Excluir")).toHaveCount(0);
 
     const verResumo = page.getByRole("button", { name: "Ver resumo" });
     await expect(verResumo).toBeDisabled();

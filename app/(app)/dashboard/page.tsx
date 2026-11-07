@@ -279,131 +279,136 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <p className="-mb-3 text-[11px] text-muted-foreground sm:hidden">
-        Arraste o veículo ← para abastecer
-      </p>
+      {/* Dica e grid no mesmo bloco: margem negativa entre irmãos do space-y-6
+          puxava o card por cima da dica (no Tailwind 4 o space-y põe margem
+          no fim do item, não no início do próximo). */}
+      <div className="space-y-2">
+        <p className="text-[11px] text-muted-foreground sm:hidden">
+          Arraste o veículo ← para abastecer
+        </p>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        {vehicles.map((vehicle) => {
-          const Icon = vehicleTypeIcon[vehicle.type] || Car;
-          const stats = getVehicleStats(vehicle.refuels);
-          return (
-            <SwipeableRow
-              key={vehicle.id}
-              ref={(handle) => {
-                if (handle) rowRefs.current.set(vehicle.id, handle);
-                else rowRefs.current.delete(vehicle.id);
-              }}
-              actionsWidth={96}
-              onOpen={() => handleOpenRow(vehicle.id)}
-              onClose={() =>
-                setOpenRowId((prev) => (prev === vehicle.id ? null : prev))
-              }
-              actions={
-                <Link
-                  href={`/vehicles/${vehicle.id}/refuel/new`}
-                  className="flex flex-1 flex-col items-center justify-center gap-1 bg-secondary text-secondary-foreground"
-                >
-                  <Fuel className="size-5" />
-                  <span className="text-xs font-medium">Abastecer</span>
-                </Link>
-              }
-            >
-              <Link
-                href={`/vehicles/${vehicle.id}`}
-                onClick={(e) => {
-                  // Com algum card aberto, o toque só fecha o aberto — não
-                  // navega, mesmo que o toque seja em outro card
-                  if (openRowId) {
-                    e.preventDefault();
-                    rowRefs.current.get(openRowId)?.close();
-                  }
+        <div className="grid gap-4 sm:grid-cols-2">
+          {vehicles.map((vehicle) => {
+            const Icon = vehicleTypeIcon[vehicle.type] || Car;
+            const stats = getVehicleStats(vehicle.refuels);
+            return (
+              <SwipeableRow
+                key={vehicle.id}
+                ref={(handle) => {
+                  if (handle) rowRefs.current.set(vehicle.id, handle);
+                  else rowRefs.current.delete(vehicle.id);
                 }}
+                actionsWidth={96}
+                onOpen={() => handleOpenRow(vehicle.id)}
+                onClose={() =>
+                  setOpenRowId((prev) => (prev === vehicle.id ? null : prev))
+                }
+                actions={
+                  <Link
+                    href={`/vehicles/${vehicle.id}/refuel/new`}
+                    className="flex flex-1 flex-col items-center justify-center gap-1 bg-secondary text-secondary-foreground"
+                  >
+                    <Fuel className="size-5" />
+                    <span className="text-xs font-medium">Abastecer</span>
+                  </Link>
+                }
               >
-                <Card className="ring-inset transition-colors hover:bg-muted/50 cursor-pointer">
-                  <CardContent>
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-secondary/10 p-2">
-                          <Icon className="size-5 text-secondary" />
-                        </div>
-                        <div className="min-w-0">
-                          <h3 className="font-medium truncate">{vehicle.model}</h3>
-                          {vehicle.nickname && (
-                            <p className="text-xs text-muted-foreground truncate">
-                              {vehicle.nickname}
+                <Link
+                  href={`/vehicles/${vehicle.id}`}
+                  onClick={(e) => {
+                    // Com algum card aberto, o toque só fecha o aberto — não
+                    // navega, mesmo que o toque seja em outro card
+                    if (openRowId) {
+                      e.preventDefault();
+                      rowRefs.current.get(openRowId)?.close();
+                    }
+                  }}
+                >
+                  <Card className="ring-inset transition-colors hover:bg-muted/50 cursor-pointer">
+                    <CardContent>
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="rounded-lg bg-secondary/10 p-2">
+                            <Icon className="size-5 text-secondary" />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="font-medium truncate">{vehicle.model}</h3>
+                            {vehicle.nickname && (
+                              <p className="text-xs text-muted-foreground truncate">
+                                {vehicle.nickname}
+                              </p>
+                            )}
+                            <p className="text-xs text-muted-foreground">
+                              {vehicleTypeLabel[vehicle.type]} ·{" "}
+                              {vehicle.fuel_types.map(fuelLabel).join(", ")}
                             </p>
-                          )}
-                          <p className="text-xs text-muted-foreground">
-                            {vehicleTypeLabel[vehicle.type]} ·{" "}
-                            {vehicle.fuel_types.map(fuelLabel).join(", ")}
-                          </p>
+                          </div>
                         </div>
+                        <ChevronRight className="size-4 text-muted-foreground mt-1 shrink-0" />
                       </div>
-                      <ChevronRight className="size-4 text-muted-foreground mt-1 shrink-0" />
-                    </div>
 
-                    {stats ? (
-                      <div className="mt-4 grid grid-cols-3 gap-3">
-                        <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-                          <div className="flex items-center justify-center gap-1 mb-1">
-                            <Gauge className="size-3 text-secondary" />
+                      {stats ? (
+                        <div className="mt-4 grid grid-cols-3 gap-3">
+                          <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                            <div className="flex items-center justify-center gap-1 mb-1">
+                              <Gauge className="size-3 text-secondary" />
+                            </div>
+                            <AvgConsumption
+                              {...stats.avgConsumption}
+                              valueClassName="text-sm font-semibold tabular-nums"
+                              labelClassName="text-[10px] text-muted-foreground"
+                            />
                           </div>
-                          <AvgConsumption
-                            {...stats.avgConsumption}
-                            valueClassName="text-sm font-semibold tabular-nums"
-                            labelClassName="text-[10px] text-muted-foreground"
-                          />
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-                          <div className="flex items-center justify-center gap-1 mb-1">
-                            <Fuel className="size-3 text-muted-foreground" />
+                          <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                            <div className="flex items-center justify-center gap-1 mb-1">
+                              <Fuel className="size-3 text-muted-foreground" />
+                            </div>
+                            <p className="text-sm font-semibold tabular-nums">
+                              {stats.lastRefuel.date.split("-").reverse().slice(0, 2).join("/")}
+                            </p>
+                            <p className="text-[10px] text-muted-foreground">
+                              último
+                            </p>
                           </div>
-                          <p className="text-sm font-semibold tabular-nums">
-                            {stats.lastRefuel.date.split("-").reverse().slice(0, 2).join("/")}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground">
-                            último
-                          </p>
-                        </div>
-                        <div className="rounded-lg bg-muted/50 p-2.5 text-center">
-                          <div className="flex items-center justify-center gap-1 mb-1">
-                            <span className="text-[10px] text-muted-foreground font-medium">R$</span>
+                          <div className="rounded-lg bg-muted/50 p-2.5 text-center">
+                            <div className="flex items-center justify-center gap-1 mb-1">
+                              <span className="text-[10px] text-muted-foreground font-medium">R$</span>
+                            </div>
+                            <p className="text-sm font-semibold tabular-nums">
+                              {stats.avgMonthlySpending > 0
+                                ? stats.avgMonthlySpending.toLocaleString("pt-BR", {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })
+                                : "—"}
+                            </p>
+                            <p
+                              className="text-[10px] text-muted-foreground inline-flex items-center gap-0.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              média/mês
+                              <InfoPopover>
+                                Média sobre {stats.monthsCount}{" "}
+                                {stats.monthsCount === 1 ? "mês" : "meses"} com
+                                abastecimento registrado.
+                              </InfoPopover>
+                            </p>
                           </div>
-                          <p className="text-sm font-semibold tabular-nums">
-                            {stats.avgMonthlySpending > 0
-                              ? stats.avgMonthlySpending.toLocaleString("pt-BR", {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })
-                              : "—"}
-                          </p>
-                          <p
-                            className="text-[10px] text-muted-foreground inline-flex items-center gap-0.5"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            média/mês
-                            <InfoPopover>
-                              Média sobre {stats.monthsCount}{" "}
-                              {stats.monthsCount === 1 ? "mês" : "meses"} com
-                              abastecimento registrado.
-                            </InfoPopover>
+                        </div>
+                      ) : (
+                        <div className="mt-4 rounded-lg bg-muted/50 p-3 text-center">
+                          <p className="text-xs text-muted-foreground">
+                            Nenhum abastecimento registrado
                           </p>
                         </div>
-                      </div>
-                    ) : (
-                      <div className="mt-4 rounded-lg bg-muted/50 p-3 text-center">
-                        <p className="text-xs text-muted-foreground">
-                          Nenhum abastecimento registrado
-                        </p>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              </Link>
-            </SwipeableRow>
-          );
-        })}
+                      )}
+                    </CardContent>
+                  </Card>
+                </Link>
+              </SwipeableRow>
+            );
+          })}
+        </div>
       </div>
 
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
