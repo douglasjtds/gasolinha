@@ -160,8 +160,10 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
           </div>
         )}
 
-        {/* Sliding content */}
+        {/* Sliding content. `relative` o põe na frente das ações (absolute):
+            sem isso, em repouso (sem transform) as ações seriam pintadas por cima. */}
         <div
+          className="relative"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}

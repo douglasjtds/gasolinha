@@ -10,6 +10,28 @@ try {
   // Ausente é problema do setup, não da config — ele falha com mensagem clara.
 }
 
+// Trava: o setup cria e APAGA usuários com a service role, então os testes só
+// podem rodar contra o Supabase de dev. O loadEnvFile acima não sobrescreve
+// variável já exportada no shell, logo o .env.local sozinho não garante isso.
+// Allowlist (não denylist): qualquer projeto que não seja o de dev é barrado.
+const DEV_SUPABASE_HOST = "srhxjndjehppknaxhdsm.supabase.co";
+{
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  let host: string | undefined;
+  try {
+    host = supabaseUrl ? new URL(supabaseUrl).hostname : undefined;
+  } catch {
+    host = undefined;
+  }
+  if (host !== DEV_SUPABASE_HOST) {
+    throw new Error(
+      `E2E bloqueado: NEXT_PUBLIC_SUPABASE_URL aponta para "${supabaseUrl ?? "(ausente)"}", ` +
+        `mas os testes só rodam contra o Supabase de dev (${DEV_SUPABASE_HOST}).\n` +
+        "Confira o .env.local e se não há NEXT_PUBLIC_SUPABASE_URL exportada no shell."
+    );
+  }
+}
+
 const baseURL = process.env.E2E_BASE_URL ?? "http://localhost:3000";
 
 export const AUTH_DIR = path.join(__dirname, "e2e", ".auth");
