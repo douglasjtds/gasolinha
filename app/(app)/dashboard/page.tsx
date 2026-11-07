@@ -320,7 +320,7 @@ export default function DashboardPage() {
                   }
                 }}
               >
-                <Card className="transition-colors hover:bg-muted/50 cursor-pointer">
+                <Card className="ring-inset transition-colors hover:bg-muted/50 cursor-pointer">
                   <CardContent>
                     <div className="flex items-start justify-between">
                       <div className="flex items-center gap-3">
