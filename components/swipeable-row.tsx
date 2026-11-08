@@ -161,7 +161,10 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
         )}
 
         {/* Sliding content. `relative` o põe na frente das ações (absolute):
-            sem isso, em repouso (sem transform) as ações seriam pintadas por cima. */}
+            sem isso, em repouso (sem transform) as ações seriam pintadas por cima
+            e roubariam o toque no lado direito do card. Diferente do transform,
+            não cria camada composta, então não traz de volta o artefato de
+            recorte do WebKit. */}
         <div
           className="relative"
           onTouchStart={handleTouchStart}
