@@ -150,7 +150,10 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
               // Fechada, as ações ficam ocultas: senão a cor delas vaza pelo
               // antialias dos cantos arredondados do card por cima. O atraso
               // espera o card terminar de voltar (mesmos 200ms do transform).
-              translateX === 0 && !isDragging
+              // Depende só da posição, não de isDragging: revelar as ações já
+              // no touchstart faz o iOS ver conteúdo surgindo durante o toque,
+              // tratá-lo como "hover" e engolir o clique (exigia dois toques).
+              translateX === 0
                 ? "invisible transition-[visibility] delay-200"
                 : ""
             }`}
@@ -161,7 +164,10 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
         )}
 
         {/* Sliding content. `relative` o põe na frente das ações (absolute):
-            sem isso, em repouso (sem transform) as ações seriam pintadas por cima. */}
+            sem isso, em repouso (sem transform) as ações seriam pintadas por cima
+            e roubariam o toque no lado direito do card. Diferente do transform,
+            não cria camada composta, então não traz de volta o artefato de
+            recorte do WebKit. */}
         <div
           className="relative"
           onTouchStart={handleTouchStart}
