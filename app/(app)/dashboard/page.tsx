@@ -27,6 +27,7 @@ import {
 import { fuelLabel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
 import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
+import { OnboardingTutorial } from "@/components/onboarding-tutorial";
 import { InfoPopover } from "@/components/info-popover";
 import { LoadErrorState } from "@/components/load-error";
 import {
@@ -34,6 +35,12 @@ import {
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
 import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import {
+  dismissTutorial,
+  getVisibleClips,
+  isTutorialDismissed,
+  type VisibleClip,
+} from "@/lib/tutorial";
 import {
   Car,
   Bike,
@@ -110,9 +117,48 @@ export default function DashboardPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
+  const [userId, setUserId] = useState<string | null>(null);
+  const [tutorialClips, setTutorialClips] = useState<VisibleClip[]>([]);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+
+    // Só depois do fetch fresco, nunca do cache: os clipes saem dos dados.
+    // Qualquer falha aqui só deixa de abrir o tutorial — sem toast, e sem
+    // derrubar o dashboard que já carregou.
+    async function openTutorialIfNeeded(
+      supabase: ReturnType<typeof createClient>,
+      uid: string,
+      fresh: Vehicle[],
+      effectivePlan: Plan
+    ) {
+      try {
+        if (isTutorialDismissed(uid)) return;
+        const { count, error } = await supabase
+          .from("maintenances")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", uid);
+        if (cancelled || error || count === null) return;
+
+        const clips = getVisibleClips({
+          vehicleCount: fresh.length,
+          refuelCount: fresh.reduce((sum, v) => sum + v.refuels.length, 0),
+          maintenanceCount: count,
+          plan: effectivePlan,
+          mode: "auto",
+        });
+        if (clips.length === 0) return;
+
+        // Marca já ao abrir, não só ao fechar: recarregar ou sair do app com o
+        // painel aberto também conta como ter visto (decisão do plano).
+        dismissTutorial(uid);
+        setTutorialClips(clips);
+        setTutorialOpen(true);
+      } catch {
+        // tutorial é opcional
+      }
+    }
 
     async function fetchData() {
       setLoadError(false);
@@ -128,6 +174,7 @@ export default function DashboardPage() {
           return;
         }
 
+        setUserId(user.id);
         const cacheKey = `gasolinha:cache:dashboard:${user.id}`;
         const cached = readCache<Vehicle[]>(cacheKey);
         if (cached) {
@@ -154,10 +201,15 @@ export default function DashboardPage() {
         const profile = dataOrThrow(profileRes);
         if (cancelled) return;
 
+        const effectivePlan = getEffectivePlan(
+          profile.plan,
+          profile.plan_expires_at
+        );
         setVehicles(fresh);
         writeCache(cacheKey, fresh);
-        setPlan(getEffectivePlan(profile.plan, profile.plan_expires_at));
+        setPlan(effectivePlan);
         setLoading(false);
+        void openTutorialIfNeeded(supabase, user.id, fresh, effectivePlan);
       } catch {
         if (cancelled) return;
         // Com o cache já na tela, ele fica; sem cache, erro com retry.
@@ -184,9 +236,22 @@ export default function DashboardPage() {
     );
   }
 
+  const tutorial = (
+    <OnboardingTutorial
+      open={tutorialOpen}
+      clips={tutorialClips}
+      isReturningUser={vehicles.length > 0}
+      onClose={() => {
+        if (userId) dismissTutorial(userId);
+        setTutorialOpen(false);
+      }}
+    />
+  );
+
   if (vehicles.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
+        {tutorial}
         <div className="rounded-full bg-muted p-4 mb-4">
           <Car className="size-8 text-muted-foreground" />
         </div>
@@ -233,6 +298,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {tutorial}
+
       <InstallPromptBanner vehicleCount={vehicles.length} />
 
       <GnvNoticeBanner vehicles={vehicles} />

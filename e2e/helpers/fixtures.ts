@@ -1,4 +1,6 @@
 import { test as base, expect } from "@playwright/test";
+import { tutorialDismissedKey } from "@/lib/tutorial";
+import { loadUsers } from "./admin";
 
 /**
  * `test` com as mitigações de flake que todo spec precisa, mais captura de
@@ -19,6 +21,9 @@ import { test as base, expect } from "@playwright/test";
  *    dispensado tira ele do caminho.
  * 4. O aviso de novidade do GNV idem. Ele fica dispensado por padrão; o spec
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
+ * 5. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
+ *    fica dispensado por padrão para todos os usuários de teste; o spec do
+ *    tutorial liga de volta com `test.use({ showTutorial: true })`.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -27,10 +32,15 @@ import { test as base, expect } from "@playwright/test";
  * Anexar console, pageerror e requisições falhas ao relatório transforma esse
  * tipo de falha em algo diagnosticável sem ter que reproduzir.
  */
-export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>({
+export const test = base.extend<{
+  preparedPage: void;
+  hideGnvNotice: boolean;
+  showTutorial: boolean;
+}>({
   hideGnvNotice: [true, { option: true }],
+  showTutorial: [false, { option: true }],
   preparedPage: [
-    async ({ context, page, hideGnvNotice }, use, testInfo) => {
+    async ({ context, page, hideGnvNotice, showTutorial }, use, testInfo) => {
       const problemas: string[] = [];
 
       page.on("pageerror", (erro) => {
@@ -59,7 +69,11 @@ export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>(
         }
       });
 
-      await context.addInitScript((esconderAvisoGnv) => {
+      const chavesTutorial = showTutorial
+        ? []
+        : Object.values(loadUsers()).map((u) => tutorialDismissedKey(u.id));
+
+      await context.addInitScript(({ esconderAvisoGnv, chavesTutorial }) => {
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -81,10 +95,13 @@ export const test = base.extend<{ preparedPage: void; hideGnvNotice: boolean }>(
               String(Date.now())
             );
           }
+          for (const chave of chavesTutorial) {
+            window.localStorage.setItem(chave, "1");
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      }, hideGnvNotice);
+      }, { esconderAvisoGnv: hideGnvNotice, chavesTutorial });
 
       await use();
 
