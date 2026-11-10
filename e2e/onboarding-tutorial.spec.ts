@@ -111,3 +111,24 @@ test.describe("tutorial de primeiro uso — pro", () => {
     await expect(dialog.getByRole("button", { name: "Concluir" })).toBeVisible();
   });
 });
+
+test.describe("tutorial de primeiro uso — menu da conta", () => {
+  test.use({
+    showTutorial: false,
+    storageState: storageStatePath("tutorialPro"),
+  });
+
+  test('"Ver tutorial" reabre com todos os passos mesmo depois de dispensado', async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Menu da conta" }).click();
+    await page.getByRole("menuitem", { name: "Ver tutorial" }).click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Cadastre seu veículo")).toBeVisible();
+  });
+});
