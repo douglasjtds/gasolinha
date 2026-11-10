@@ -163,11 +163,12 @@ export default function AppLayout({
                   </Link>
                   <button
                     type="button"
+                    disabled={!plan}
                     onClick={() => {
                       setMenuOpen(false);
                       setTutorialOpen(true);
                     }}
-                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors text-left"
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors text-left disabled:opacity-50 disabled:pointer-events-none"
                     role="menuitem"
                   >
                     <PlayCircle className="size-4 text-muted-foreground" />
@@ -196,13 +197,17 @@ export default function AppLayout({
 
       <OnboardingTutorial
         open={tutorialOpen}
-        clips={getVisibleClips({
-          vehicleCount: 0,
-          refuelCount: 0,
-          maintenanceCount: 0,
-          plan: plan ?? "free",
-          mode: "review",
-        })}
+        clips={
+          plan
+            ? getVisibleClips({
+                vehicleCount: 0,
+                refuelCount: 0,
+                maintenanceCount: 0,
+                plan,
+                mode: "review",
+              })
+            : []
+        }
         isReturningUser={false}
         onClose={() => setTutorialOpen(false)}
       />

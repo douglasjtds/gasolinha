@@ -25,9 +25,15 @@ export function getVisibleClips(input: {
   return clips;
 }
 
+export const TUTORIAL_DISMISSED_PREFIX = "gasolinha:tutorial-dismissed:";
+
 export function tutorialDismissedKey(userId: string): string {
-  return `gasolinha:tutorial-dismissed:${userId}`;
+  return `${TUTORIAL_DISMISSED_PREFIX}${userId}`;
 }
+
+// Fallback em memória: com localStorage indisponível (modo privado, bloqueio),
+// a dispensa vale ao menos até recarregar, em vez de reabrir a cada montagem.
+const dismissedInMemory = new Set<string>();
 
 export type KeyValueStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -44,6 +50,7 @@ export function isTutorialDismissed(
   userId: string,
   storage: KeyValueStorage | null = defaultStorage(),
 ): boolean {
+  if (dismissedInMemory.has(tutorialDismissedKey(userId))) return true;
   try {
     return storage?.getItem(tutorialDismissedKey(userId)) === "1";
   } catch {
@@ -55,6 +62,7 @@ export function dismissTutorial(
   userId: string,
   storage: KeyValueStorage | null = defaultStorage(),
 ): void {
+  dismissedInMemory.add(tutorialDismissedKey(userId));
   try {
     storage?.setItem(tutorialDismissedKey(userId), "1");
   } catch {

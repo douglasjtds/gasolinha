@@ -1,6 +1,5 @@
 import { test as base, expect } from "@playwright/test";
-import { tutorialDismissedKey } from "@/lib/tutorial";
-import { loadUsers } from "./admin";
+import { TUTORIAL_DISMISSED_PREFIX } from "@/lib/tutorial";
 
 /**
  * `test` com as mitigações de flake que todo spec precisa, mais captura de
@@ -22,8 +21,10 @@ import { loadUsers } from "./admin";
  * 4. O aviso de novidade do GNV idem. Ele fica dispensado por padrão; o spec
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
  * 5. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
- *    fica dispensado por padrão para todos os usuários de teste; o spec do
- *    tutorial liga de volta com `test.use({ showTutorial: true })`.
+ *    fica dispensado por padrão para qualquer usuário, inclusive os criados
+ *    dentro de um spec: getItem devolve "1" para toda chave com o prefixo de
+ *    dispensa. O spec do tutorial liga de volta com
+ *    `test.use({ showTutorial: true })`.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -69,11 +70,15 @@ export const test = base.extend<{
         }
       });
 
-      const chavesTutorial = showTutorial
-        ? []
-        : Object.values(loadUsers()).map((u) => tutorialDismissedKey(u.id));
+      await context.addInitScript(({ esconderAvisoGnv, prefixoTutorial }) => {
+        if (prefixoTutorial) {
+          const getItem = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (chave: string) {
+            if (String(chave).startsWith(prefixoTutorial)) return "1";
+            return getItem.call(this, chave);
+          };
+        }
 
-      await context.addInitScript(({ esconderAvisoGnv, chavesTutorial }) => {
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -95,13 +100,13 @@ export const test = base.extend<{
               String(Date.now())
             );
           }
-          for (const chave of chavesTutorial) {
-            window.localStorage.setItem(chave, "1");
-          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      }, { esconderAvisoGnv: hideGnvNotice, chavesTutorial });
+      }, {
+        esconderAvisoGnv: hideGnvNotice,
+        prefixoTutorial: showTutorial ? "" : TUTORIAL_DISMISSED_PREFIX,
+      });
 
       await use();
 

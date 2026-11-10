@@ -148,7 +148,11 @@ export default function DashboardPage() {
           plan: effectivePlan,
           mode: "auto",
         });
-        if (clips.length === 0) return;
+        if (clips.length === 0) {
+          // Nada a mostrar: dispensa para não repetir a contagem a cada montagem.
+          dismissTutorial(uid);
+          return;
+        }
 
         // Marca já ao abrir, não só ao fechar: recarregar ou sair do app com o
         // painel aberto também conta como ter visto (decisão do plano).

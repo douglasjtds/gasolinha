@@ -72,11 +72,21 @@ describe("dispensa", () => {
       getItem: () => { throw new Error("x"); },
       setItem: () => { throw new Error("x"); },
     };
-    assert.equal(isTutorialDismissed("a", s), false);
-    assert.doesNotThrow(() => dismissTutorial("a", s));
+    assert.equal(isTutorialDismissed("throw-a", s), false);
+    assert.doesNotThrow(() => dismissTutorial("throw-a", s));
+  });
+  test("storage que lança: dispensa vale em memória", () => {
+    const s: KeyValueStorage = {
+      getItem: () => { throw new Error("x"); },
+      setItem: () => { throw new Error("x"); },
+    };
+    assert.equal(isTutorialDismissed("mem-x", s), false);
+    dismissTutorial("mem-x", s);
+    assert.equal(isTutorialDismissed("mem-x", s), true);
+    assert.equal(isTutorialDismissed("mem-y", s), false);
   });
   test("storage null", () => {
-    assert.equal(isTutorialDismissed("a", null), false);
-    assert.doesNotThrow(() => dismissTutorial("a", null));
+    assert.equal(isTutorialDismissed("null-a", null), false);
+    assert.doesNotThrow(() => dismissTutorial("null-a", null));
   });
 });

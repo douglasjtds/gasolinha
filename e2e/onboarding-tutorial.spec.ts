@@ -52,6 +52,25 @@ test.describe("tutorial de primeiro uso — usuário novo", () => {
 
     await expect(dialog.getByRole("button", { name: "Concluir" })).toBeVisible();
   });
+
+  test('free: "Agora não" no anúncio fecha o tutorial', async ({ page }) => {
+    await page.goto("/dashboard");
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Cadastre seu veículo")).toBeVisible();
+    await dialog.getByRole("button", { name: "Próximo" }).click();
+    await dialog.getByRole("button", { name: "Próximo" }).click();
+
+    await dialog.getByRole("button", { name: "Agora não" }).click();
+    await expect(dialog).toHaveCount(0);
+
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Nenhum veículo cadastrado" })
+    ).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
 });
 
 test.describe("tutorial de primeiro uso — formas de fechar", () => {
@@ -88,6 +107,23 @@ test.describe("tutorial de primeiro uso — formas de fechar", () => {
     ).toBeVisible();
     // O título pode vir do cache antes do fetch fresco, que é quando o
     // tutorial decide abrir: esperar a rede assentar evita um falso verde.
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("fechar clicando fora do painel conta como dispensar", async ({ page }) => {
+    await page.goto("/dashboard");
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Cadastre seu veículo")).toBeVisible();
+
+    await page.mouse.click(10, 10);
+    await expect(dialog).toHaveCount(0);
+
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Nenhum veículo cadastrado" })
+    ).toBeVisible();
     await page.waitForLoadState("networkidle");
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
