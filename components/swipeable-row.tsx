@@ -142,22 +142,42 @@ const SwipeableRow = forwardRef<SwipeableRowHandle, SwipeableRowProps>(
 
     return (
       <div className="relative overflow-hidden rounded-xl">
-        {/* Actions behind */}
-        <div
-          className="absolute inset-y-0 right-0 flex sm:hidden"
-          style={{ width: actionsWidth }}
-        >
-          {actions}
-        </div>
+        {/* Actions behind. Desabilitada, a linha não desliza: sem renderizar as
+            ações, um card com fundo translúcido não as deixa aparecer por baixo. */}
+        {!disabled && (
+          <div
+            className={`absolute inset-y-0 right-0 flex sm:hidden ${
+              // Fechada, as ações ficam ocultas: senão a cor delas vaza pelo
+              // antialias dos cantos arredondados do card por cima. O atraso
+              // espera o card terminar de voltar (mesmos 200ms do transform).
+              // Depende só da posição, não de isDragging: revelar as ações já
+              // no touchstart faz o iOS ver conteúdo surgindo durante o toque,
+              // tratá-lo como "hover" e engolir o clique (exigia dois toques).
+              translateX === 0
+                ? "invisible transition-[visibility] delay-200"
+                : ""
+            }`}
+            style={{ width: actionsWidth }}
+          >
+            {actions}
+          </div>
+        )}
 
-        {/* Sliding content */}
+        {/* Sliding content. `relative` o põe na frente das ações (absolute):
+            sem isso, em repouso (sem transform) as ações seriam pintadas por cima
+            e roubariam o toque no lado direito do card. Diferente do transform,
+            não cria camada composta, então não traz de volta o artefato de
+            recorte do WebKit. */}
         <div
+          className="relative"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onClick={handleContentClick}
           style={{
-            transform: `translateX(${translateX}px)`,
+            // Em repouso, sem transform: uma camada composta dentro do pai
+            // overflow-hidden + rounded gera artefatos de recorte no WebKit (iOS).
+            transform: translateX !== 0 ? `translateX(${translateX}px)` : undefined,
             transition: isDragging ? "none" : "transform 200ms ease-out",
           }}
         >

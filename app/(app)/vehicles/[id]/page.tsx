@@ -25,9 +25,16 @@ import {
   getRecalculationAfterDelete,
   getAvgConsumption,
   getAvgMonthlySpending,
+  getSelectionSummary,
 } from "@/lib/refuel-calculations";
 import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
+import { Checkbox } from "@/components/ui/checkbox";
+import { RefuelSelectionSummaryDialog } from "@/components/refuel-selection-summary-dialog";
+import {
+  SelectionSummaryNotice,
+  markSelectionSummaryNoticeDone,
+} from "@/components/selection-summary-notice";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
 import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
@@ -139,6 +146,9 @@ export default function VehicleDetailPage() {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<Refuel | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
   const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
 
@@ -255,6 +265,41 @@ export default function VehicleDetailPage() {
       setOpenRowId(id);
     },
     [openRowId]
+  );
+
+  const exitSelection = useCallback(() => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+    setSummaryOpen(false);
+  }, []);
+
+  const enterSelection = useCallback(() => {
+    if (openRowId) rowRefs.current.get(openRowId)?.close();
+    setOpenRowId(null);
+    setSelectionMode(true);
+    markSelectionSummaryNoticeDone();
+  }, [openRowId]);
+
+  const toggleSelected = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  // Derivados da lista atual, não do estado bruto: a lista em cache é trocada
+  // pela do Supabase depois do carregamento e pode perder registros no meio da
+  // seleção. Abaixo de 2 registros o botão Cancelar some, então o modo sai junto.
+  const selecting = selectionMode && refuels.length >= 2;
+  const selectedRefuels = useMemo(
+    () => refuels.filter((r) => selectedIds.has(r.id)),
+    [refuels, selectedIds]
+  );
+  const selectionSummary = useMemo(
+    () => getSelectionSummary(selectedRefuels),
+    [selectedRefuels]
   );
 
   const handleDelete = useCallback(async () => {
@@ -583,7 +628,10 @@ export default function VehicleDetailPage() {
               type="button"
               role="tab"
               aria-selected={isSelected}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (tab.id !== activeTab) exitSelection();
+                setActiveTab(tab.id);
+              }}
               className={`relative flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-all ${
                 isSelected
                   ? "bg-white text-foreground shadow-sm"
@@ -645,14 +693,32 @@ export default function VehicleDetailPage() {
 
           {/* Refuel History */}
           <div>
-            <h2 className="text-base font-semibold mb-3">
-              Abastecimentos
-              {refuels.length > 0 && (
-                <span className="text-muted-foreground font-normal text-sm ml-2">
-                  ({refuels.length})
-                </span>
+            {!selecting && (
+              <SelectionSummaryNotice
+                eligible={refuels.length >= 2}
+                onTry={enterSelection}
+              />
+            )}
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-base font-semibold">
+                Abastecimentos
+                {refuels.length > 0 && (
+                  <span className="text-muted-foreground font-normal text-sm ml-2">
+                    ({refuels.length})
+                  </span>
+                )}
+              </h2>
+              {refuels.length >= 2 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={selecting ? exitSelection : enterSelection}
+                  className="text-muted-foreground -mr-2"
+                >
+                  {selecting ? "Cancelar" : "Selecionar"}
+                </Button>
               )}
-            </h2>
+            </div>
 
             {refuels.length === 0 ? (
               <Card>
@@ -672,12 +738,20 @@ export default function VehicleDetailPage() {
               </Card>
             ) : (
           <div className="space-y-2">
-            <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
-              Toque para ver detalhes · arraste ← para editar
-            </p>
-            <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
-              Clique em um item para ver os detalhes
-            </p>
+            {selecting ? (
+              <p className="text-[11px] text-muted-foreground mb-2">
+                Toque para marcar os abastecimentos
+              </p>
+            ) : (
+              <>
+                <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
+                  Toque para ver detalhes · arraste ← para editar
+                </p>
+                <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
+                  Clique em um item para ver os detalhes
+                </p>
+              </>
+            )}
             {refuels.map((refuel) => (
               <SwipeableRow
                 key={refuel.id}
@@ -690,6 +764,7 @@ export default function VehicleDetailPage() {
                   setOpenRowId((prev) => (prev === refuel.id ? null : prev))
                 }
                 onSwipeRight={() => setDetailTarget(refuel)}
+                disabled={selecting}
                 actions={
                   <>
                     <Link
@@ -711,16 +786,32 @@ export default function VehicleDetailPage() {
               >
                 <Card
                   size="sm"
-                  className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
-                  onClick={() => { if (openRowId) return; setDetailTarget(refuel); }}
+                  className={`group/row ring-inset cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40 ${
+                    selecting && selectedIds.has(refuel.id)
+                      ? "border-primary/60 bg-primary/5"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    if (selecting) return toggleSelected(refuel.id);
+                    if (openRowId) return;
+                    setDetailTarget(refuel);
+                  }}
                 >
                   <CardContent>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-muted p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {selecting && (
+                          <Checkbox
+                            checked={selectedIds.has(refuel.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            onCheckedChange={() => toggleSelected(refuel.id)}
+                            aria-label={`Selecionar abastecimento de ${formatDateBR(refuel.date)}`}
+                          />
+                        )}
+                        <div className="rounded-lg bg-muted p-2 shrink-0">
                           <Fuel className="size-4 text-muted-foreground" />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-medium tabular-nums">
                               {Number(refuel.liters).toFixed(1)}
@@ -738,11 +829,19 @@ export default function VehicleDetailPage() {
                               <> · {Number(refuel.km_driven).toFixed(0)} km</>
                             )}
                           </p>
+                          {refuel.notes?.trim() && (
+                            <p
+                              className="text-[11px] text-muted-foreground/80 truncate"
+                              title={refuel.notes}
+                            >
+                              {refuel.notes}
+                            </p>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 shrink-0">
                         {/* Desktop hover actions */}
-                        <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
+                        <div className={`${selecting ? "hidden" : "hidden sm:flex"} items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity`}>
                           <Link
                             href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
                             onClick={(e) => e.stopPropagation()}
@@ -781,6 +880,29 @@ export default function VehicleDetailPage() {
           </div>
         )}
           </div>
+
+          {selecting && (
+            <div className="sticky bottom-3 z-10 mt-4 rounded-xl border bg-background/95 px-4 py-3 shadow-sm backdrop-blur supports-backdrop-filter:bg-background/80">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  {selectedRefuels.length}{" "}
+                  {selectedRefuels.length === 1 ? "selecionado" : "selecionados"}
+                </span>
+                <Button
+                  disabled={selectedRefuels.length === 0}
+                  onClick={() => setSummaryOpen(true)}
+                >
+                  Ver resumo
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <RefuelSelectionSummaryDialog
+            summary={selectionSummary}
+            open={summaryOpen && selecting && selectedRefuels.length > 0}
+            onOpenChange={setSummaryOpen}
+          />
         </>
       )}
 
@@ -906,7 +1028,7 @@ export default function VehicleDetailPage() {
                     >
                       <Card
                         size="sm"
-                        className="group/row cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
+                        className="group/row ring-inset cursor-pointer transition-colors hover:border-primary/40 hover:bg-accent/40"
                         onClick={() => {
                           if (openRowId) return;
                           setDetailMaintenanceTarget(maintenance);

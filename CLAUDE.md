@@ -26,7 +26,7 @@ pnpm test:e2e    # Playwright E2E (sobe o dev server sozinho)
 
 O `pnpm test` precisa de duas coisas no script, e as duas são obrigatórias (ver `test/setup.mjs`): `--conditions=react-server`, porque `server-only` lança ao ser importado fora desse contexto, e `--import ./test/setup.mjs`, que resolve o alias `@/` e a extensão dos arquivos — o Node não lê `paths` do tsconfig. Requer Node >= 22.18 (type stripping nativo).
 
-Os testes E2E criam e apagam os próprios usuários no Supabase de **dev** a cada execução, via `SUPABASE_SERVICE_ROLE_KEY` — sem ela o setup falha. Isso existe porque os limites de plano são contados do banco por trigger: dados residuais de um run fariam o próximo cair na tela de upsell. Ver `e2e/helpers/admin.ts`. Por isso o E2E **não** roda em CI (`.github/workflows/ci.yml` faz lint + `tsc --noEmit` + unitários).
+Os testes E2E criam e apagam os próprios usuários no Supabase de **dev** a cada execução, via `SUPABASE_SERVICE_ROLE_KEY` — sem ela o setup falha. O `playwright.config.ts` barra qualquer execução cujo `NEXT_PUBLIC_SUPABASE_URL` não seja o host do projeto de dev (allowlist), porque o `.env.local` não sobrescreve variáveis já exportadas no shell. Isso existe porque os limites de plano são contados do banco por trigger: dados residuais de um run fariam o próximo cair na tela de upsell. Ver `e2e/helpers/admin.ts`. Por isso o E2E **não** roda em CI (`.github/workflows/ci.yml` faz lint + `tsc --noEmit` + unitários).
 
 `e2e/plan-limits-sync.spec.ts` é a guarda do aviso abaixo sobre `lib/plans.ts`: ele confere, plano por plano, que os limites declarados lá batem com os hardcoded nos triggers.
 

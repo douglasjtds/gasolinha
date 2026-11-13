@@ -20,7 +20,9 @@ import { TUTORIAL_DISMISSED_PREFIX } from "@/lib/tutorial";
  *    dispensado tira ele do caminho.
  * 4. O aviso de novidade do GNV idem. Ele fica dispensado por padrão; o spec
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
- * 5. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
+ * 5. O aviso de novidade do resumo de abastecimentos selecionados, na tela do
+ *    veículo, segue o mesmo esquema: `hideSelectionSummaryNotice: false` liga.
+ * 6. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
  *    fica dispensado por padrão para qualquer usuário, inclusive os criados
  *    dentro de um spec: getItem devolve "1" para toda chave com o prefixo de
  *    dispensa. O spec do tutorial liga de volta com
@@ -36,12 +38,18 @@ import { TUTORIAL_DISMISSED_PREFIX } from "@/lib/tutorial";
 export const test = base.extend<{
   preparedPage: void;
   hideGnvNotice: boolean;
+  hideSelectionSummaryNotice: boolean;
   showTutorial: boolean;
 }>({
   hideGnvNotice: [true, { option: true }],
+  hideSelectionSummaryNotice: [true, { option: true }],
   showTutorial: [false, { option: true }],
   preparedPage: [
-    async ({ context, page, hideGnvNotice, showTutorial }, use, testInfo) => {
+    async (
+      { context, page, hideGnvNotice, hideSelectionSummaryNotice, showTutorial },
+      use,
+      testInfo
+    ) => {
       const problemas: string[] = [];
 
       page.on("pageerror", (erro) => {
@@ -70,7 +78,7 @@ export const test = base.extend<{
         }
       });
 
-      await context.addInitScript(({ esconderAvisoGnv, prefixoTutorial }) => {
+      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao, prefixoTutorial }) => {
         if (prefixoTutorial) {
           const getItem = Storage.prototype.getItem;
           Storage.prototype.getItem = function (chave: string) {
@@ -100,11 +108,18 @@ export const test = base.extend<{
               String(Date.now())
             );
           }
+          if (esconderAvisoSelecao) {
+            window.localStorage.setItem(
+              "gasolinha:selection-summary-notice-done",
+              String(Date.now())
+            );
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
       }, {
         esconderAvisoGnv: hideGnvNotice,
+        esconderAvisoSelecao: hideSelectionSummaryNotice,
         prefixoTutorial: showTutorial ? "" : TUTORIAL_DISMISSED_PREFIX,
       });
 
