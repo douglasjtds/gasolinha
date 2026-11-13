@@ -2,10 +2,12 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeRemindersForMaintenance,
+  findSupersedingMaintenance,
   getPendingAlerts,
   isMaintenanceType,
   isReminderSuperseded,
   isReminderable,
+  listReminders,
   normalizeMaintenance,
   parseDecimal,
   replaceReminder,
@@ -254,6 +256,113 @@ describe("isReminderSuperseded", () => {
     });
     assert.equal(isReminderSuperseded(antiga, "oil_change", [antiga, refeita]), true);
     assert.equal(isReminderSuperseded(refeita, "oil_change", [antiga, refeita]), false);
+  });
+});
+
+describe("findSupersedingMaintenance", () => {
+  const antiga = manutencao(
+    { oil_change: { odometer: 9_500, date: null } },
+    { id: "antiga" }
+  );
+
+  test("sem manutenção posterior do tipo, devolve null", () => {
+    assert.equal(findSupersedingMaintenance(antiga, "oil_change", [antiga]), null);
+  });
+
+  test("com várias posteriores, devolve a primeira a refazer o serviço", () => {
+    const fev = manutencao(null, { id: "fev", date: "2026-02-10" });
+    const mar = manutencao(null, { id: "mar", date: "2026-03-10" });
+    assert.equal(
+      findSupersedingMaintenance(antiga, "oil_change", [mar, antiga, fev])?.id,
+      "fev"
+    );
+  });
+});
+
+describe("listReminders", () => {
+  test("inclui lembrete distante, que não gera alerta", () => {
+    const m = manutencao({ oil_change: { odometer: 20_000, date: null } });
+    const lista = listReminders([m], ODOMETRO_ATUAL, HOJE);
+    assert.equal(lista.length, 1);
+    assert.equal(lista[0].status, "none");
+    assert.equal(lista[0].kmRemaining, 10_000);
+    assert.equal(lista[0].supersededBy, null);
+  });
+
+  test("descarta lembrete sem km e sem data", () => {
+    const m = manutencao({ oil_change: { odometer: null, date: null } });
+    assert.deepEqual(listReminders([m], ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("lista vazia devolve lista vazia", () => {
+    assert.deepEqual(listReminders([], ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("marca o superado com a manutenção que refez o serviço", () => {
+    const antiga = manutencao(
+      { oil_change: { odometer: 9_500, date: null } },
+      { id: "antiga" }
+    );
+    const nova = manutencao(
+      { oil_change: { odometer: 15_000, date: null } },
+      { id: "nova", date: "2026-02-20" }
+    );
+    const lista = listReminders([nova, antiga], ODOMETRO_ATUAL, HOJE);
+    assert.deepEqual(
+      lista.map((e) => [e.maintenance.id, e.supersededBy?.id ?? null]),
+      [
+        ["nova", null],
+        ["antiga", "nova"],
+      ]
+    );
+  });
+
+  test("ativos vêm do mais urgente ao mais folgado", () => {
+    const ambos = (reminders: MaintenanceReminders) =>
+      manutencao(reminders, { types: ["oil_change", "general_inspection"] });
+    const ordem = (m: Maintenance) =>
+      listReminders([m], ODOMETRO_ATUAL, HOJE).map((e) => e.status);
+
+    assert.deepEqual(
+      ordem(
+        ambos({
+          oil_change: { odometer: null, date: "2026-12-01" },
+          general_inspection: { odometer: 10_300, date: null },
+        })
+      ),
+      ["upcoming", "none"]
+    );
+    assert.deepEqual(
+      ordem(
+        ambos({
+          oil_change: { odometer: 10_300, date: null },
+          general_inspection: { odometer: 9_800, date: null },
+        })
+      ),
+      ["overdue", "upcoming"]
+    );
+  });
+
+  test("histórico vem depois dos ativos, do mais recente ao mais antigo", () => {
+    const atual = manutencao(
+      { oil_change: { odometer: 15_000, date: null } },
+      { id: "atual", date: "2026-02-01" }
+    );
+    const velho = manutencao(
+      { oil_change: { odometer: 5_000, date: null } },
+      { id: "velho", date: "2025-06-01" }
+    );
+    const maisVelho = manutencao(
+      { oil_change: { odometer: 1_000, date: null } },
+      { id: "mais-velho", date: "2025-01-01" }
+    );
+
+    assert.deepEqual(
+      listReminders([maisVelho, atual, velho], ODOMETRO_ATUAL, HOJE).map(
+        (e) => e.maintenance.id
+      ),
+      ["atual", "velho", "mais-velho"]
+    );
   });
 });
 

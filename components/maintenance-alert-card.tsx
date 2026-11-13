@@ -1,49 +1,17 @@
 "use client";
 
 import { AlertTriangle, ChevronRight, Clock } from "lucide-react";
+import { type MaintenanceAlert } from "@/lib/maintenance";
 import {
-  REMINDER_LABELS,
-  type MaintenanceAlert,
-} from "@/lib/maintenance";
-import { formatDateBR } from "@/lib/date";
+  describeAlert,
+  describeReminderTarget,
+  reminderLabel,
+} from "@/lib/maintenance-format";
 
 type MaintenanceAlertCardProps = {
   alerts: MaintenanceAlert[];
   onSelect: (alert: MaintenanceAlert) => void;
 };
-
-function describeAlert(alert: MaintenanceAlert): string {
-  const { kmRemaining, daysRemaining } = alert;
-  const parts: string[] = [];
-
-  if (kmRemaining !== null) {
-    if (kmRemaining <= 0) {
-      parts.push(
-        `passou em ${Math.abs(kmRemaining).toLocaleString("pt-BR")} km`
-      );
-    } else {
-      parts.push(
-        `faltam ${kmRemaining.toLocaleString("pt-BR")} km`
-      );
-    }
-  }
-
-  if (daysRemaining !== null) {
-    if (daysRemaining < 0) {
-      parts.push(
-        `venceu há ${Math.abs(daysRemaining)} ${Math.abs(daysRemaining) === 1 ? "dia" : "dias"}`
-      );
-    } else if (daysRemaining === 0) {
-      parts.push("vence hoje");
-    } else {
-      parts.push(
-        `${daysRemaining} ${daysRemaining === 1 ? "dia" : "dias"} restantes`
-      );
-    }
-  }
-
-  return parts.join(" · ");
-}
 
 export function MaintenanceAlertCard({
   alerts,
@@ -89,21 +57,8 @@ export function MaintenanceAlertCard({
           <ul className="mt-1 -mx-2">
             {alerts.map((alert) => {
               const { maintenance, reminderType } = alert;
-              const label =
-                reminderType === "oil_change" ||
-                reminderType === "general_inspection"
-                  ? REMINDER_LABELS[reminderType]
-                  : reminderType;
-              const reminder = maintenance.reminders?.[reminderType];
-              const basis: string[] = [];
-              if (reminder?.odometer != null) {
-                basis.push(
-                  `${Number(reminder.odometer).toLocaleString("pt-BR")} km`
-                );
-              }
-              if (reminder?.date) {
-                basis.push(formatDateBR(reminder.date));
-              }
+              const label = reminderLabel(alert);
+              const target = describeReminderTarget(alert);
               return (
                 <li key={`${maintenance.id}-${reminderType}`}>
                   <button
@@ -115,11 +70,11 @@ export function MaintenanceAlertCard({
                       <span className="font-medium text-foreground">
                         {label}
                       </span>
-                      {basis.length > 0 && (
+                      {target && (
                         <>
                           {" "}
                           <span className="text-muted-foreground">
-                            · meta {basis.join(" / ")}
+                            · meta {target}
                           </span>
                         </>
                       )}
