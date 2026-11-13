@@ -431,3 +431,23 @@ export function maintenanceToFormValues(m: Maintenance): MaintenanceFormValues {
     inspectionNextDate: inspection?.date ?? "",
   };
 }
+
+/**
+ * Coloca a manutenção salva na lista em cache da tela do veículo, por cima da
+ * versão antiga se houver. Campos que o registro salvo não traz (os anexos,
+ * que vêm de outra tabela) ficam como estavam no cache.
+ *
+ * Existe porque a tela do veículo mostra o cache primeiro e, se a busca no
+ * servidor falhar (rede móvel instável), fica com ele. Sem isto, depois de
+ * registrar a troca de óleo pelo alerta vencido, o alerta antigo continuava na
+ * tela: o cache não sabia da manutenção nova que o supera.
+ */
+export function upsertCachedMaintenance<T extends { id: unknown }>(
+  cached: T[] | undefined,
+  saved: T
+): T[] {
+  const list = cached ?? [];
+  const previous = list.find((m) => m.id === saved.id);
+  if (!previous) return [saved, ...list];
+  return list.map((m) => (m.id === saved.id ? { ...previous, ...saved } : m));
+}

@@ -13,11 +13,13 @@ import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib
 import {
   isMaintenanceType,
   isReminderable,
+  upsertCachedMaintenance,
   type MaintenanceFormValues,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
 import { getBrasiliaToday } from "@/lib/date";
 import { uploadAttachments } from "@/lib/maintenance-attachments";
+import { updateCache } from "@/lib/offline-cache";
 import { LoadErrorState } from "@/components/load-error";
 import {
   SUBMIT_OFFLINE_MESSAGE,
@@ -185,7 +187,7 @@ export default function NewMaintenancePage() {
       notes: values.notes,
       reminders: values.reminders,
     })
-      .select("id")
+      .select("*")
       .single();
 
     const insertError = insertRes.error;
@@ -200,6 +202,16 @@ export default function NewMaintenancePage() {
       }
       return { error: "Erro ao registrar manutenção. Tente novamente." };
     }
+
+    // A tela do veículo mostra o cache antes de buscar e fica com ele se a
+    // busca falhar. Sem a manutenção nova ali, o alerta que ela supera volta.
+    updateCache<{ maintenances?: { id: unknown }[] }>(
+      `gasolinha:cache:vehicle:${vehicleId}`,
+      (data) => ({
+        ...data,
+        maintenances: upsertCachedMaintenance(data.maintenances, insertRes.data),
+      })
+    );
 
     // A manutenção já está salva: falha de anexo vira aviso, não erro — senão
     // um novo envio duplicaria o registro.
