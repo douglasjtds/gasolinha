@@ -165,7 +165,9 @@ export function MaintenanceDoneDialog({
                 histórico, ou só marque como feita para limpar o alerta.
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            {/* Três ações não cabem lado a lado nos ~384px do dialog: empilha
+                também no desktop, como no celular. */}
+            <DialogFooter className="sm:flex-col-reverse">
               <Button
                 onClick={() =>
                   router.push(

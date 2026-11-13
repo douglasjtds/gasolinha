@@ -10,6 +10,7 @@ import {
   parseDecimal,
   replaceReminder,
   sanitizeDecimal,
+  upsertCachedMaintenance,
   type Maintenance,
   type MaintenanceReminders,
 } from "@/lib/maintenance";
@@ -412,5 +413,45 @@ describe("utilitários de formulário", () => {
     assert.equal(isMaintenanceType("lavagem"), false);
     assert.equal(isReminderable("oil_change"), true);
     assert.equal(isReminderable("tire_change"), false);
+  });
+});
+
+describe("upsertCachedMaintenance", () => {
+  test("manutenção nova entra no topo e supera o alerta da antiga", () => {
+    const antiga = manutencao(
+      { oil_change: { odometer: 9_500, date: null } },
+      { id: "antiga" }
+    );
+    assert.equal(getPendingAlerts([antiga], ODOMETRO_ATUAL, HOJE).length, 1);
+
+    const nova = manutencao(
+      { oil_change: { odometer: 11_000, date: null } },
+      { id: "nova", date: "2026-02-20", odometer: 10_000 }
+    );
+    const lista = upsertCachedMaintenance([antiga], nova);
+
+    assert.deepEqual(lista.map((m) => m.id), ["nova", "antiga"]);
+    assert.deepEqual(getPendingAlerts(lista, ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("edição substitui no lugar e mantém o que o registro salvo não traz", () => {
+    // Como sai do `.select("*")` do update: sem os anexos, que são outra tabela.
+    type Linha = { id: string; total_cost: number; attachments?: string[] };
+    const cache: Linha[] = [
+      { id: "outra", total_cost: 100, attachments: [] },
+      { id: "m1", total_cost: 300, attachments: ["a1"] },
+    ];
+
+    const lista = upsertCachedMaintenance(cache, { id: "m1", total_cost: 350 });
+
+    assert.deepEqual(lista, [
+      { id: "outra", total_cost: 100, attachments: [] },
+      { id: "m1", total_cost: 350, attachments: ["a1"] },
+    ]);
+  });
+
+  test("sem cache, a lista é só a manutenção salva", () => {
+    const nova = manutencao(null, { id: "nova" });
+    assert.deepEqual(upsertCachedMaintenance(undefined, nova), [nova]);
   });
 });

@@ -102,6 +102,37 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   });
   users.anexos.vehicleId = await seedVehicle(admin, users.anexos.id);
 
+  // pro, 1 moto com odômetro em 15.200 km — "já fiz" a partir do alerta de
+  // manutenção vencida. A manutenção com o lembrete vencido é semeada pelo
+  // próprio spec a cada teste, porque cada teste registra uma nova.
+  users.lembrete = await createTestUser(admin, "lembrete", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.lembrete.vehicleId = await seedVehicle(admin, users.lembrete.id, {
+    brand: "Honda",
+    model: "CG 160 Fan",
+    nickname: "Titanzinha",
+    type: "motorcycle",
+    fuel_types: ["gasoline"],
+  });
+  await seedRefuel(admin, users.lembrete.id, users.lembrete.vehicleId, {
+    odometer: 14800,
+    liters: 10,
+    total_cost: 62,
+    price_per_liter: 6.2,
+    date: "2026-10-20",
+  });
+  await seedRefuel(admin, users.lembrete.id, users.lembrete.vehicleId, {
+    odometer: 15200,
+    liters: 10,
+    total_cost: 63,
+    price_per_liter: 6.3,
+    date: "2026-11-01",
+    km_driven: 400,
+    km_per_liter: 40,
+  });
+
   saveUsers(users);
 
   // Login pela própria tela, não cookie forjado: a sessão é cookie via
