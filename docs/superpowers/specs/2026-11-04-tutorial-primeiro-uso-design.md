@@ -25,7 +25,7 @@ O tutorial mostra, com vídeos curtos do próprio app em uso, **qual botão toca
 
 ## Anti-objetivos (o que tornaria isto um fracasso mesmo funcionando)
 
-- **Insistir.** Se a pessoa tocou em "Pular tutorial" (ou "Agora não"), o tutorial não volta sozinho. Nunca.
+- **Insistir.** Se a pessoa tocou em "Pular tutorial", o tutorial não volta sozinho. Nunca.
 - Ensinar a usar uma função que a pessoa não pode usar sem avisar disso: manutenção no plano Grátis tem limite 0.
 - Deixar o app pesado. Os vídeos não podem atrasar o primeiro render do dashboard nem da landing.
 - Quebrar a suíte E2E existente porque o carrossel passa a cobrir o dashboard.
@@ -57,12 +57,11 @@ Se nenhum clipe sobrar, o tutorial não aparece.
 
 ### Plano Grátis e manutenção
 
-No plano Grátis o limite de manutenções é 0 (`lib/plans.ts`), então o clipe de manutenção vira um **anúncio opcional**:
+No plano Grátis o limite de manutenções é 0 (`lib/plans.ts`), então o clipe de manutenção vira um **anúncio**, mas sem pergunta antes (mudança pedida pelo Douglas depois de ver funcionando; a versão anterior pedia "Agora não" / "Ver como funciona"):
 
-- O vídeo não toca sozinho. Aparece um quadro parado (poster) com o selo "Planos pagos".
-- O texto é: "Nos planos pagos você ainda pode registrar as manutenções do seu veículo. Gostaria de ver como funciona?"
-- São dois botões: **"Agora não"**, que encerra o tutorial como "Pular", e **"Ver como funciona"**, que toca o vídeo.
-- Quando o vídeo termina, aparece o botão **"Conhecer os planos"**, que leva para `/account`. É lá que os planos aparecem hoje; a tela de assinatura também aponta "Ver planos" para lá.
+- O vídeo toca sozinho, como os outros, com o selo "Planos pagos" por cima.
+- O texto deixa claro que é só dos planos pagos: "Só nos planos pagos: registre as manutenções do seu veículo e receba lembretes de troca de óleo, pneus e revisões."
+- O botão **"Conhecer os planos"** aparece direto nesse passo e leva para `/account`. É lá que os planos aparecem hoje; a tela de assinatura também aponta "Ver planos" para lá.
 
 Nos planos pagos, o clipe de manutenção se comporta como os outros dois. O plano usado é o plano efetivo (`getEffectivePlan`), que o dashboard já calcula.
 
@@ -72,7 +71,7 @@ O rascunho aprovado está em `.superpowers/brainstorm/…/carrossel.html`.
 
 - Um painel sobe de baixo (bottom sheet) sobre o dashboard escurecido.
 - Por clipe: vídeo (autoplay, muted, loop, `playsInline`), título curto, uma frase de explicação, bolinhas de progresso e botões.
-- Botões: "Pular tutorial" à esquerda e "Próximo" à direita. No último clipe, "Próximo" vira "Concluir".
+- Botões: "Pular tutorial" à esquerda; "Voltar" (a partir do 2º clipe) e "Próximo" à direita. No último clipe, "Próximo" vira "Concluir".
 - Textos dos clipes (ponto de partida, podem ser ajustados):
   - **Cadastre seu veículo:** "Toque em Cadastrar veículo, informe modelo e combustível. Leva menos de um minuto."
   - **Registre cada abastecimento:** "Hodômetro, litros e valor. A partir do 2º, o app calcula seu km/L sozinho."
@@ -80,7 +79,7 @@ O rascunho aprovado está em `.superpowers/brainstorm/…/carrossel.html`.
 
 ### Dispensar e rever
 
-- **Qualquer forma de fechar conta como dispensar** e grava no `localStorage` a chave `gasolinha:tutorial-dismissed:<userId>`. Isso inclui "Pular tutorial", "Agora não", "Concluir", "Conhecer os planos", tocar no fundo escurecido, Esc e o gesto de voltar do Android. A partir daí, o tutorial não abre mais sozinho naquele navegador. Na prática ele abre sozinho no máximo uma vez por navegador. Decisão minha, em linha com o anti-objetivo "não insistir".
+- **Qualquer forma de fechar conta como dispensar** e grava no `localStorage` a chave `gasolinha:tutorial-dismissed:<userId>`. Isso inclui "Pular tutorial", "Concluir", "Conhecer os planos", tocar no fundo escurecido, Esc e o gesto de voltar do Android. A partir daí, o tutorial não abre mais sozinho naquele navegador. Na prática ele abre sozinho no máximo uma vez por navegador. Decisão minha, em linha com o anti-objetivo "não insistir".
 - "Conhecer os planos" leva para `/account`. Com o billing desligado, essa tela mantém o fluxo atual de "registrar interesse", e o botão não muda. Decisão minha.
 - A chave **não** pode começar com `gasolinha:cache:`, porque o logout limpa esse prefixo (`clearCache` em `app/(app)/layout.tsx`).
 - `localStorage` indisponível (modo privado, bloqueado): o tutorial abre, e o fato de não conseguir gravar não pode quebrar nada. Siga o padrão try/catch de `components/install-prompt-banner.tsx`.
@@ -118,7 +117,7 @@ Na landing, os vídeos não podem pesar no carregamento inicial: `preload="none"
 ## Testes
 
 - **Unitário** (`lib/*.test.ts`, node:test): a função pura que decide os clipes visíveis a partir de `{ vehicleCount, refuelCount, maintenanceCount, plan, modo: "auto" | "rever" }`, cobrindo os casos de todos usados, Grátis com manutenção e modo rever.
-- **E2E:** um usuário novo vê o carrossel. "Pular", e também fechar pelo fundo, faz o tutorial não voltar no reload. "Ver tutorial" no menu reabre. Grátis vê o anúncio de manutenção com "Agora não" e "Ver como funciona".
+- **E2E:** um usuário novo vê o carrossel. "Pular", e também fechar pelo fundo, faz o tutorial não voltar no reload. "Ver tutorial" no menu reabre. Grátis vê a manutenção com o selo "Planos pagos" e "Conhecer os planos". "Voltar" retorna ao passo anterior.
 
 ## Deixado para quem for construir
 

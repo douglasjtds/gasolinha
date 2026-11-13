@@ -73,21 +73,20 @@ function TutorialCarousel({
 }) {
   const router = useRouter();
   const [index, setIndex] = useState(0);
-  const [teaserPlaying, setTeaserPlaying] = useState(false);
-  const [teaserEnded, setTeaserEnded] = useState(false);
 
   const clip = clips[Math.min(index, clips.length - 1)];
   if (!clip) return null;
 
+  const isFirst = index === 0;
   const isLast = index >= clips.length - 1;
-  const showTeaserPrompt = clip.teaser && !teaserPlaying;
   const copy = clip.teaser ? MAINTENANCE_TEASER_COPY : TUTORIAL_COPY[clip.id];
-  const media = TUTORIAL_MEDIA[clip.id];
 
   const next = () => {
     if (isLast) onClose();
     else setIndex((i) => i + 1);
   };
+
+  const back = () => setIndex((i) => Math.max(0, i - 1));
 
   const goToPlans = () => {
     router.push("/account");
@@ -103,24 +102,16 @@ function TutorialCarousel({
       )}
 
       <div className="relative">
-        {showTeaserPrompt ? (
-          // Anúncio: só o quadro parado. O vídeo toca se a pessoa pedir.
-          <div
-            className="h-[38dvh] w-full rounded-xl bg-muted bg-contain bg-center bg-no-repeat"
-            style={{ backgroundImage: `url(${media.poster})` }}
-          />
-        ) : (
-          <TutorialVideo
-            key={`${clip.id}-${index}`}
-            media={media}
-            autoPlay
-            loop={!clip.teaser}
-            onEnded={clip.teaser ? () => setTeaserEnded(true) : undefined}
-            className="h-[38dvh] w-full"
-          />
-        )}
+        <TutorialVideo
+          key={`${clip.id}-${index}`}
+          media={TUTORIAL_MEDIA[clip.id]}
+          autoPlay
+          className="h-[38dvh] w-full"
+        />
+        {/* No Grátis a manutenção toca como os outros clipes, mas o selo deixa
+            claro que a função é dos planos pagos. */}
         {clip.teaser && (
-          <span className="absolute top-2 left-2 rounded-md bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground uppercase">
+          <span className="absolute top-2 left-2 rounded-md bg-secondary px-2 py-0.5 text-[10px] font-bold text-secondary-foreground uppercase shadow-sm">
             {MAINTENANCE_TEASER_COPY.badge}
           </span>
         )}
@@ -131,14 +122,14 @@ function TutorialCarousel({
         <DialogDescription>{copy.body}</DialogDescription>
       </div>
 
-      {clip.teaser && teaserEnded && (
+      {clip.teaser && (
         <Button variant="secondary" className="w-full" onClick={goToPlans}>
           Conhecer os planos
         </Button>
       )}
 
-      <div className="flex items-center justify-between gap-3 pt-1">
-        <div className="flex items-center gap-3">
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="flex items-center gap-2">
           <div
             className="flex gap-1"
             role="img"
@@ -154,27 +145,21 @@ function TutorialCarousel({
               />
             ))}
           </div>
-          {!showTeaserPrompt && (
-            <Button variant="ghost" size="sm" onClick={onClose}>
-              Pular tutorial
-            </Button>
-          )}
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Pular tutorial
+          </Button>
         </div>
 
-        {showTeaserPrompt ? (
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={onClose}>
-              Agora não
+        <div className="flex gap-2">
+          {!isFirst && (
+            <Button variant="outline" size="sm" onClick={back}>
+              Voltar
             </Button>
-            <Button size="sm" onClick={() => setTeaserPlaying(true)}>
-              Ver como funciona
-            </Button>
-          </div>
-        ) : (
+          )}
           <Button size="sm" onClick={next}>
             {isLast ? "Concluir" : "Próximo"}
           </Button>
-        )}
+        </div>
       </div>
     </>
   );

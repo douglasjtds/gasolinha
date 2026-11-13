@@ -105,5 +105,5 @@ export const TUTORIAL_COPY: Record<TutorialClipId, { title: string; body: string
 export const MAINTENANCE_TEASER_COPY = {
   badge: "Planos pagos",
   title: "Manutenções do seu veículo",
-  body: "Nos planos pagos você ainda pode registrar as manutenções do seu veículo. Gostaria de ver como funciona?",
+  body: "Só nos planos pagos: registre as manutenções do seu veículo e receba lembretes de troca de óleo, pneus e revisões.",
 };

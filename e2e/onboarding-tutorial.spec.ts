@@ -32,7 +32,9 @@ test.describe("tutorial de primeiro uso — usuário novo", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("free vê o anúncio de manutenção", async ({ page }) => {
+  test("free vê a manutenção tocando direto, marcada como dos planos pagos", async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
 
     const dialog = page.getByRole("dialog");
@@ -42,18 +44,40 @@ test.describe("tutorial de primeiro uso — usuário novo", () => {
     await expect(dialog.getByText("Registre cada abastecimento")).toBeVisible();
     await dialog.getByRole("button", { name: "Próximo" }).click();
 
+    await expect(dialog.getByText("Planos pagos", { exact: true })).toBeVisible();
     await expect(
       dialog.getByText(
-        "Nos planos pagos você ainda pode registrar as manutenções do seu veículo. Gostaria de ver como funciona?"
+        "Só nos planos pagos: registre as manutenções do seu veículo e receba lembretes de troca de óleo, pneus e revisões."
       )
     ).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Agora não" })).toBeVisible();
-    await dialog.getByRole("button", { name: "Ver como funciona" }).click();
-
+    // Sem pergunta antes: o vídeo já está montado, como nos outros passos.
+    await expect(dialog.locator("video")).toHaveCount(1);
     await expect(dialog.getByRole("button", { name: "Concluir" })).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: "Conhecer os planos" })
+    ).toBeVisible();
   });
 
-  test('free: "Agora não" no anúncio fecha o tutorial', async ({ page }) => {
+  test('"Voltar" retorna ao passo anterior e não existe no primeiro', async ({
+    page,
+  }) => {
+    await page.goto("/dashboard");
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("Cadastre seu veículo")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Voltar" })).toHaveCount(0);
+
+    await dialog.getByRole("button", { name: "Próximo" }).click();
+    await expect(dialog.getByText("Registre cada abastecimento")).toBeVisible();
+
+    await dialog.getByRole("button", { name: "Voltar" }).click();
+    await expect(dialog.getByText("Cadastre seu veículo")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Voltar" })).toHaveCount(0);
+  });
+
+  test('free: "Conhecer os planos" leva para /account e fecha o tutorial', async ({
+    page,
+  }) => {
     await page.goto("/dashboard");
 
     const dialog = page.getByRole("dialog");
@@ -61,14 +85,8 @@ test.describe("tutorial de primeiro uso — usuário novo", () => {
     await dialog.getByRole("button", { name: "Próximo" }).click();
     await dialog.getByRole("button", { name: "Próximo" }).click();
 
-    await dialog.getByRole("button", { name: "Agora não" }).click();
-    await expect(dialog).toHaveCount(0);
-
-    await page.reload();
-    await expect(
-      page.getByRole("heading", { name: "Nenhum veículo cadastrado" })
-    ).toBeVisible();
-    await page.waitForLoadState("networkidle");
+    await dialog.getByRole("button", { name: "Conhecer os planos" }).click();
+    await expect(page).toHaveURL(/\/account/);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 });
@@ -142,7 +160,9 @@ test.describe("tutorial de primeiro uso — pro", () => {
       dialog.getByText("Novidade: veja como usar o Gasolinha")
     ).toBeVisible();
     await expect(dialog.getByText("Registre as manutenções")).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Agora não" })).toHaveCount(0);
+    await expect(
+      dialog.getByRole("button", { name: "Conhecer os planos" })
+    ).toHaveCount(0);
     await expect(dialog.getByText("Cadastre seu veículo")).toHaveCount(0);
     await expect(dialog.getByRole("button", { name: "Concluir" })).toBeVisible();
   });
