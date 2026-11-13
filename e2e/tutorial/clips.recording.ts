@@ -7,7 +7,6 @@ import {
   createAdminClient,
   createTestUser,
   deleteTestUser,
-  seedRefuels,
   seedVehicle,
   type Plan,
   type TestUser,
@@ -79,14 +78,15 @@ function stubServiceWorker() {
 /**
  * Login num contexto sem gravação (o login não entra no clipe), depois um
  * contexto novo, gravando, com a sessão herdada e tudo que cobriria a tela
- * dispensado: banner de instalação, aviso de GNV e o próprio tutorial.
+ * dispensado: banner de instalação, avisos de GNV e de resumo de seleção e o
+ * próprio tutorial.
  */
 async function abrirGravando(
   browser: Browser,
   baseURL: string,
   user: TestUser,
   clipe: string,
-  roteiro: (page: Page) => Promise<void>
+  roteiro: (page: Page, pronto: () => void) => Promise<void>
 ): Promise<void> {
   const loginContext = await browser.newContext({ baseURL, viewport: VIEWPORT });
   await loginContext.addInitScript(stubServiceWorker);
@@ -114,6 +114,10 @@ async function abrirGravando(
         String(Date.now())
       );
       window.localStorage.setItem("gasolinha:gnv-notice-done", String(Date.now()));
+      window.localStorage.setItem(
+        "gasolinha:selection-summary-notice-done",
+        String(Date.now())
+      );
       window.localStorage.setItem(chaveTutorial, "1");
     } catch {
       // localStorage bloqueado não deve derrubar a gravação.
@@ -132,13 +136,22 @@ async function abrirGravando(
     });
   }, tutorialDismissedKey(user.id));
 
+  // O vídeo começa junto com a página, ainda no spinner do primeiro
+  // carregamento. O roteiro chama `pronto()` quando a tela inicial terminou de
+  // carregar, e o encoder corta o clipe a partir desse instante.
+  const comeco = Date.now();
+  let inicioS = 0;
+  const pronto = () => {
+    inicioS = (Date.now() - comeco) / 1000;
+  };
+
   const page = await context.newPage();
   const video = page.video();
   let gravou = false;
   try {
     // spotlightClick limpa o próprio destaque; um spotlight solto no fim do
     // roteiro (clipe de consumo) fica aceso durante a pausa final.
-    await roteiro(page);
+    await roteiro(page, pronto);
     await page.waitForTimeout(PAUSA_FINAL_MS);
     gravou = true;
   } finally {
@@ -146,6 +159,10 @@ async function abrirGravando(
     // Clipe que falhou no meio não serve: não sobrescreve o bom anterior.
     if (video && gravou) {
       await video.saveAs(path.join(RAW_DIR, `${clipe}.webm`));
+      fs.writeFileSync(
+        path.join(RAW_DIR, `${clipe}.json`),
+        JSON.stringify({ inicioS })
+      );
     }
     // saveAs copia; o original de nome aleatório só ocuparia espaço.
     await video?.delete();
@@ -155,10 +172,11 @@ async function abrirGravando(
 test("veiculo", async ({ browser, baseURL }) => {
   const user = await novoUsuario("veiculo");
 
-  await abrirGravando(browser, baseURL!, user, "veiculo", async (page) => {
+  await abrirGravando(browser, baseURL!, user, "veiculo", async (page, pronto) => {
     await page.goto("/dashboard");
     const cadastrar = page.getByRole("button", { name: "Cadastrar veículo" });
     await expect(cadastrar).toBeVisible();
+    pronto();
     await spotlightClick(page, cadastrar);
 
     // Mesmo nome do botão do dashboard, agora o submit do formulário. A página
@@ -180,10 +198,11 @@ test("abastecimento", async ({ browser, baseURL }) => {
   const user = await novoUsuario("abastecimento");
   const vehicleId = await seedVehicle(admin(), user.id);
 
-  await abrirGravando(browser, baseURL!, user, "abastecimento", async (page) => {
+  await abrirGravando(browser, baseURL!, user, "abastecimento", async (page, pronto) => {
     await page.goto("/dashboard");
     const novo = page.getByRole("button", { name: "Novo abastecimento" });
     await expect(novo).toBeVisible();
+    pronto();
     await spotlightClick(page, novo);
 
     const submit = page.getByRole("button", { name: "Registrar abastecimento" });
@@ -205,10 +224,11 @@ test("manutencao", async ({ browser, baseURL }) => {
   const user = await novoUsuario("manutencao", "pro");
   const vehicleId = await seedVehicle(admin(), user.id);
 
-  await abrirGravando(browser, baseURL!, user, "manutencao", async (page) => {
+  await abrirGravando(browser, baseURL!, user, "manutencao", async (page, pronto) => {
     await page.goto("/dashboard");
     const card = page.locator(`a[href="/vehicles/${vehicleId}"]`);
     await expect(card).toBeVisible();
+    pronto();
     await spotlightClick(page, card);
 
     const aba = page.getByRole("tab", { name: "Manutenções" });
@@ -233,13 +253,44 @@ test("manutencao", async ({ browser, baseURL }) => {
 test("consumo", async ({ browser, baseURL }) => {
   const user = await novoUsuario("consumo");
   const vehicleId = await seedVehicle(admin(), user.id);
-  // Dois abastecimentos: o segundo já tem km/L, e a média aparece.
-  await seedRefuels(admin(), user.id, vehicleId, 2);
+  // Dois abastecimentos com datas diferentes: o segundo já tem km/L, a média
+  // aparece, e a ordem por data deixa o card de "km registrados" preenchido
+  // (com a mesma data a ordem fica indefinida e o card mostra "—").
+  const { error } = await admin()
+    .from("refuels")
+    .insert([
+      {
+        user_id: user.id,
+        vehicle_id: vehicleId,
+        odometer: 10000,
+        liters: 40,
+        total_cost: 240,
+        fuel_type: "gasoline",
+        price_per_liter: 6,
+        date: "2026-10-01",
+        km_per_liter: null,
+        km_driven: null,
+      },
+      {
+        user_id: user.id,
+        vehicle_id: vehicleId,
+        odometer: 10420,
+        liters: 35,
+        total_cost: 210,
+        fuel_type: "gasoline",
+        price_per_liter: 6,
+        date: "2026-10-15",
+        km_per_liter: 12,
+        km_driven: 420,
+      },
+    ]);
+  if (error) throw new Error(`Falha ao semear abastecimentos: ${error.message}`);
 
-  await abrirGravando(browser, baseURL!, user, "consumo", async (page) => {
+  await abrirGravando(browser, baseURL!, user, "consumo", async (page, pronto) => {
     await page.goto("/dashboard");
     const card = page.locator(`a[href="/vehicles/${vehicleId}"]`);
     await expect(card).toBeVisible();
+    pronto();
     await spotlightClick(page, card);
 
     // O card de média km/L é o Card de estatística com o ícone Gauge.

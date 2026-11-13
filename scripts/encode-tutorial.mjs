@@ -82,8 +82,15 @@ for (const clipe of CLIPES) {
 
   console.log(`\n${clipe}`);
 
+  // Instante em que a tela inicial ficou pronta, gravado pelo roteiro em
+  // <clipe>.json. Sem ele (bruto antigo), corta um início fixo.
+  const marca = path.join(RAW_DIR, `${clipe}.json`);
+  const inicio = fs.existsSync(marca)
+    ? String(JSON.parse(fs.readFileSync(marca, "utf8")).inicioS)
+    : INICIO_S;
+
   ffmpeg([
-    "-ss", INICIO_S, "-i", bruto,
+    "-ss", inicio, "-i", bruto,
     "-vf", ESCALA_PAR,
     "-c:v", "libx264", "-crf", "30", "-preset", "slow",
     "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an",
@@ -91,16 +98,17 @@ for (const clipe of CLIPES) {
   ]);
 
   ffmpeg([
-    "-ss", INICIO_S, "-i", bruto,
+    "-ss", inicio, "-i", bruto,
     "-vf", ESCALA_PAR,
     "-c:v", "libvpx-vp9", "-crf", "40", "-b:v", "0", "-an",
     webm,
   ]);
 
-  // Poster do meio do clipe já cortado. Lido do MP4, não do bruto: o webm do
+  // Poster perto do fim: o resultado da ação na tela (o meio pode cair num
+  // carregamento entre páginas). Lido do MP4, não do bruto: o webm do
   // Playwright nem sempre traz a duração no cabeçalho.
-  const meio = (duracao(mp4) / 2).toFixed(2);
-  ffmpeg(["-ss", meio, "-i", mp4, "-frames:v", "1", "-q:v", "4", poster]);
+  const quadro = Math.max(0, duracao(mp4) - 0.5).toFixed(2);
+  ffmpeg(["-ss", quadro, "-i", mp4, "-frames:v", "1", "-q:v", "4", poster]);
 
   relatar(mp4);
   relatar(webm);
