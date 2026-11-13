@@ -1,4 +1,5 @@
 import { test as base, expect } from "@playwright/test";
+import { TUTORIAL_DISMISSED_PREFIX } from "@/lib/tutorial";
 
 /**
  * `test` com as mitigações de flake que todo spec precisa, mais captura de
@@ -21,6 +22,11 @@ import { test as base, expect } from "@playwright/test";
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
  * 5. O aviso de novidade do resumo de abastecimentos selecionados, na tela do
  *    veículo, segue o mesmo esquema: `hideSelectionSummaryNotice: false` liga.
+ * 6. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
+ *    fica dispensado por padrão para qualquer usuário, inclusive os criados
+ *    dentro de um spec: getItem devolve "1" para toda chave com o prefixo de
+ *    dispensa. O spec do tutorial liga de volta com
+ *    `test.use({ showTutorial: true })`.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -33,12 +39,14 @@ export const test = base.extend<{
   preparedPage: void;
   hideGnvNotice: boolean;
   hideSelectionSummaryNotice: boolean;
+  showTutorial: boolean;
 }>({
   hideGnvNotice: [true, { option: true }],
   hideSelectionSummaryNotice: [true, { option: true }],
+  showTutorial: [false, { option: true }],
   preparedPage: [
     async (
-      { context, page, hideGnvNotice, hideSelectionSummaryNotice },
+      { context, page, hideGnvNotice, hideSelectionSummaryNotice, showTutorial },
       use,
       testInfo
     ) => {
@@ -70,7 +78,15 @@ export const test = base.extend<{
         }
       });
 
-      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao }) => {
+      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao, prefixoTutorial }) => {
+        if (prefixoTutorial) {
+          const getItem = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (chave: string) {
+            if (String(chave).startsWith(prefixoTutorial)) return "1";
+            return getItem.call(this, chave);
+          };
+        }
+
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -101,7 +117,11 @@ export const test = base.extend<{
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      }, { esconderAvisoGnv: hideGnvNotice, esconderAvisoSelecao: hideSelectionSummaryNotice });
+      }, {
+        esconderAvisoGnv: hideGnvNotice,
+        esconderAvisoSelecao: hideSelectionSummaryNotice,
+        prefixoTutorial: showTutorial ? "" : TUTORIAL_DISMISSED_PREFIX,
+      });
 
       await use();
 

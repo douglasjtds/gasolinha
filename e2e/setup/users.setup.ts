@@ -102,6 +102,23 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   });
   users.anexos.vehicleId = await seedVehicle(admin, users.anexos.id);
 
+  // Tutorial de primeiro uso (onboarding-tutorial.spec.ts). A marca de
+  // dispensado vive no localStorage do contexto, novo a cada teste, então os
+  // três podem ser reaproveitados entre testes do mesmo spec.
+  // free, sem veículo — vê os três passos, com o anúncio de manutenção
+  users.tutorialNovo = await createTestUser(admin, "tutorialNovo");
+
+  // pro, 1 veículo + 1 abastecimento — vê só o clipe de manutenção
+  users.tutorialPro = await createTestUser(admin, "tutorialPro", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.tutorialPro.vehicleId = await seedVehicle(admin, users.tutorialPro.id);
+  await seedRefuels(admin, users.tutorialPro.id, users.tutorialPro.vehicleId, 1);
+
+  // free, sem veículo — formas de fechar (Esc, reload com o painel aberto)
+  users.tutorialFechar = await createTestUser(admin, "tutorialFechar");
+
   saveUsers(users);
 
   // Login pela própria tela, não cookie forjado: a sessão é cookie via

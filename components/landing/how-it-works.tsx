@@ -1,18 +1,24 @@
+import { TutorialVideo } from "@/components/tutorial-video";
+import { TUTORIAL_MEDIA } from "@/lib/tutorial";
+
 const steps = [
   {
     number: "1",
+    media: TUTORIAL_MEDIA.vehicle,
     title: "Cadastre seu veículo",
     description:
       "Nome, tipo de combustível e o odômetro atual. Pronto em 1 minuto.",
   },
   {
     number: "2",
+    media: TUTORIAL_MEDIA.refuel,
     title: "Registre o abastecimento",
     description:
       "Quilometragem, litros e valor. O app faz o resto.",
   },
   {
     number: "3",
+    media: TUTORIAL_MEDIA.consumption,
     title: "Acompanhe o consumo",
     description:
       "km/L calculado automaticamente com histórico completo para comparar.",
@@ -33,12 +39,22 @@ export function HowItWorks() {
 
         <div className="relative mt-10">
           {/* Desktop connector line */}
-          <div className="pointer-events-none absolute top-10 right-[16.67%] left-[16.67%] hidden h-px bg-linear-to-r from-primary/30 via-secondary/30 to-primary/30 md:block" />
+          <div className="pointer-events-none absolute top-[calc(212px*812/375+8px+1.25rem+1.5rem)] right-[16.67%] left-[16.67%] hidden h-px bg-linear-to-r from-primary/30 via-secondary/30 to-primary/30 md:block" />
 
           <div className="grid gap-8 md:grid-cols-3 md:gap-6">
             {steps.map((s) => (
               <div key={s.number} className="flex flex-col items-center text-center">
-                <div className="relative z-10 flex size-12 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground">
+                {/* Moldura reserva a proporção do clipe: sem o arquivo, não colapsa. */}
+                <div className="w-[220px] shrink-0 overflow-hidden rounded-[2rem] border-4 border-foreground/80 bg-muted shadow-lg">
+                  <TutorialVideo
+                    media={s.media}
+                    autoPlay
+                    loop
+                    playWhenVisible
+                    className="aspect-375/812 rounded-none"
+                  />
+                </div>
+                <div className="relative z-10 mt-5 flex size-12 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground">
                   {s.number}
                 </div>
                 <h3 className="mt-4 text-lg font-semibold">{s.title}</h3>
