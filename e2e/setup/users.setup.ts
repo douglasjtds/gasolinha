@@ -102,6 +102,11 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   });
   users.anexos.vehicleId = await seedVehicle(admin, users.anexos.id);
 
+  // free, 1 veículo, 0 abastecimentos — leitura offline. Dedicado porque o
+  // spec apaga os abastecimentos a cada teste.
+  users.offline = await createTestUser(admin, "offline");
+  users.offline.vehicleId = await seedVehicle(admin, users.offline.id);
+
   saveUsers(users);
 
   // Login pela própria tela, não cookie forjado: a sessão é cookie via

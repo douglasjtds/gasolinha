@@ -36,7 +36,12 @@ import {
   markSelectionSummaryNoticeDone,
 } from "@/components/selection-summary-notice";
 import { readCache, writeCache, clearCache } from "@/lib/offline-cache";
-import { getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
+import { getEffectivePlan, getUserPlan, PLANS, isUnlimited } from "@/lib/plans";
+import { readCachedPlan, vehicleFromDashboardCache } from "@/lib/offline-snapshot";
+import { OFFLINE_SAVED_MESSAGE, consumeOfflineSavedToast } from "@/lib/refuel-messages";
+import { usePendingRefuels } from "@/lib/refuel-outbox";
+import { mergeForDisplay } from "@/lib/refuel-sync";
+import { PendingRefuelRow, type PendingRow } from "@/components/pending-refuel-row";
 import { formatDateBR, getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 import { InfoPopover } from "@/components/info-popover";
@@ -46,6 +51,7 @@ import {
   isNetworkFailure,
   maybeOrThrow,
   getCurrentUser,
+  getCurrentUserOrOffline,
 } from "@/lib/supabase-result";
 
 import {
@@ -88,6 +94,7 @@ type Refuel = {
   km_driven: number | null;
   notes: string | null;
   date: string;
+  created_at: string;
 };
 
 type Vehicle = {
@@ -127,6 +134,8 @@ export default function VehicleDetailPage() {
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [refuels, setRefuels] = useState<Refuel[]>([]);
+  // Dono da fila local de abastecimentos.
+  const [userId, setUserId] = useState<string | null>(null);
   const [maintenances, setMaintenances] = useState<Maintenance[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -143,6 +152,8 @@ export default function VehicleDetailPage() {
   const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
   const [maintenanceLimit, setMaintenanceLimit] = useState(0);
+  // Offline sem plano em cache: não dá para afirmar limites nem upsell.
+  const [planUnknown, setPlanUnknown] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<Refuel | null>(null);
@@ -151,6 +162,9 @@ export default function VehicleDetailPage() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
   const maintenanceRowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
+  // A última carga ficou no cache (identidade offline ou consultas que
+  // falharam): quando a rede voltar, vale buscar de novo.
+  const lastLoadFromCache = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,11 +175,30 @@ export default function VehicleDetailPage() {
 
       try {
         const supabase = createClient();
-        const user = await getCurrentUser(supabase);
+        const user = await getCurrentUserOrOffline(supabase);
         if (!user) {
           router.push("/login");
           return;
         }
+        if (!cancelled) setUserId(user.id);
+
+        // Com o cache na tela, o plano também vem do cache — online ou não: se
+        // as consultas abaixo falharem, o cache não fica com limites do free.
+        // Sem plano em cache, não afirma limite nenhum. A carga online sobrescreve.
+        const applyCachedPlan = () => {
+          const cachedPlan = readCachedPlan(user.id);
+          if (cachedPlan) {
+            const effective = getEffectivePlan(
+              cachedPlan.plan,
+              cachedPlan.plan_expires_at
+            );
+            setRefuelLimit(PLANS[effective].refuelLimitPerVehicle);
+            setMaintenanceLimit(PLANS[effective].maintenanceLimitPerVehicle);
+            setPlanUnknown(false);
+          } else {
+            setPlanUnknown(true);
+          }
+        };
 
         const cacheKey = `gasolinha:cache:vehicle:${vehicleId}`;
         const cached = readCache<{
@@ -183,8 +216,31 @@ export default function VehicleDetailPage() {
           );
           setLoading(false);
           showingCache = true;
+          applyCachedPlan();
         } else {
           setLoading(true);
+        }
+
+        // Sem rede não há o que buscar: fica o cache (ou o erro com retry).
+        if (user.offline) {
+          lastLoadFromCache.current = true;
+          if (!cached) {
+            // Tela só aquecida pelo SW, nunca aberta online: veículo e
+            // abastecimentos do cache do dashboard, sem manutenções. Não grava
+            // na chave do veículo — não é uma carga completa do servidor.
+            const fromDashboard = vehicleFromDashboardCache(
+              readCache(`gasolinha:cache:dashboard:${user.id}`),
+              vehicleId
+            );
+            if (!fromDashboard) throw new Error("offline sem cache");
+            setVehicle(fromDashboard.vehicle as Vehicle);
+            setRefuels(fromDashboard.refuels as Refuel[]);
+            setMaintenances([]);
+            setLoading(false);
+            showingCache = true;
+            applyCachedPlan();
+          }
+          return;
         }
 
         const [vehicleRes, refuelsRes, maintenancesRes, plan] = await Promise.all([
@@ -232,6 +288,7 @@ export default function VehicleDetailPage() {
 
         setRefuelLimit(PLANS[plan].refuelLimitPerVehicle);
         setMaintenanceLimit(PLANS[plan].maintenanceLimitPerVehicle);
+        setPlanUnknown(false);
         setVehicle(vehicleData);
         setRefuels(freshRefuels);
         setMaintenances(freshMaintenances);
@@ -240,9 +297,11 @@ export default function VehicleDetailPage() {
           refuels: freshRefuels,
           maintenances: freshMaintenances,
         });
+        lastLoadFromCache.current = false;
         setLoading(false);
       } catch {
         if (cancelled) return;
+        if (showingCache) lastLoadFromCache.current = true;
         // Com o cache já na tela, ele fica: é o que o usuário tinha de mais
         // recente. Sem cache, erro com "Tentar novamente".
         if (!showingCache) setLoadError(true);
@@ -255,6 +314,55 @@ export default function VehicleDetailPage() {
       cancelled = true;
     };
   }, [vehicleId, router, attempt]);
+
+  // A rede voltou (ou o app voltou ao primeiro plano) depois de uma carga
+  // feita do cache: busca de novo. Sem isso a tela só se atualizava quando a
+  // fila diminuía.
+  useEffect(() => {
+    const refetch = () => {
+      if (lastLoadFromCache.current) setAttempt((a) => a + 1);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refetch();
+    };
+    window.addEventListener("online", refetch);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", refetch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  // "Salvo offline" marcado pelo formulário: mostrado aqui porque sem rede a
+  // navegação até esta tela recarrega o documento e apagaria o toast de lá.
+  useEffect(() => {
+    if (consumeOfflineSavedToast(vehicleId)) {
+      toast.success(OFFLINE_SAVED_MESSAGE, { id: "offline-saved" });
+    }
+  }, [vehicleId]);
+
+  const pending = usePendingRefuels(userId, vehicleId);
+  const displayRefuels = useMemo(
+    () => mergeForDisplay(refuels, pending, vehicleId),
+    [refuels, pending, vehicleId]
+  );
+  // Rejeitado nunca será gravado: fora das médias e dos totais.
+  const statRefuels = useMemo(
+    () => displayRefuels.filter((r) => r.pendingStatus !== "rejected"),
+    [displayRefuels]
+  );
+
+  // Item que saiu da fila foi enviado (ou descartado): busca as linhas de novo.
+  // Sem checar a conexão aqui: a identidade desta tela pode ter sido lida offline
+  // e a rede voltou depois; offline o fetch só mantém o cache.
+  const pendingCount = pending.length;
+  const prevPendingCount = useRef(pendingCount);
+  useEffect(() => {
+    if (pendingCount < prevPendingCount.current) {
+      setAttempt((a) => a + 1);
+    }
+    prevPendingCount.current = pendingCount;
+  }, [pendingCount]);
 
   const handleOpenRow = useCallback(
     (id: string) => {
@@ -487,14 +595,15 @@ export default function VehicleDetailPage() {
 
   const Icon = vehicleTypeIcon[vehicle.type] || Car;
 
-  const avgConsumption = getAvgConsumption(refuels);
+  const avgConsumption = getAvgConsumption(statRefuels);
 
   const { value: avgMonthlySpending, monthsCount } =
-    getAvgMonthlySpending(refuels);
+    getAvgMonthlySpending(statRefuels);
 
   const totalKm =
-    refuels.length >= 2
-      ? Number(refuels[0].odometer) - Number(refuels[refuels.length - 1].odometer)
+    statRefuels.length >= 2
+      ? Number(statRefuels[0].odometer) -
+        Number(statRefuels[statRefuels.length - 1].odometer)
       : null;
 
   return (
@@ -553,7 +662,7 @@ export default function VehicleDetailPage() {
       </div>
 
       {/* Stats */}
-      {refuels.length > 0 && (
+      {statRefuels.length > 0 && (
         <div className="grid grid-cols-3 gap-3 mb-6">
           <Card size="sm">
             <CardContent className="text-center">
@@ -659,15 +768,17 @@ export default function VehicleDetailPage() {
         <>
           {/* Usage counter + Refuel CTA */}
           <div className="mb-6 space-y-3">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>Registros usados</span>
-              <span className="tabular-nums font-medium">
-                {isUnlimited(refuelLimit)
-                  ? `${refuels.length} registros`
-                  : `${refuels.length} de ${refuelLimit}`}
-              </span>
-            </div>
-            {!isUnlimited(refuelLimit) && (
+            {!planUnknown && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Registros usados</span>
+                <span className="tabular-nums font-medium">
+                  {isUnlimited(refuelLimit)
+                    ? `${refuels.length} registros`
+                    : `${refuels.length} de ${refuelLimit}`}
+                </span>
+              </div>
+            )}
+            {!planUnknown && !isUnlimited(refuelLimit) && (
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
@@ -702,9 +813,9 @@ export default function VehicleDetailPage() {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold">
                 Abastecimentos
-                {refuels.length > 0 && (
+                {displayRefuels.length > 0 && (
                   <span className="text-muted-foreground font-normal text-sm ml-2">
-                    ({refuels.length})
+                    ({displayRefuels.length})
                   </span>
                 )}
               </h2>
@@ -720,7 +831,7 @@ export default function VehicleDetailPage() {
               )}
             </div>
 
-            {refuels.length === 0 ? (
+            {displayRefuels.length === 0 ? (
               <Card>
                 <CardContent>
                   <div className="flex flex-col items-center py-6 text-center">
@@ -752,7 +863,13 @@ export default function VehicleDetailPage() {
                 </p>
               </>
             )}
-            {refuels.map((refuel) => (
+            {displayRefuels.map((refuel) =>
+              "pendingStatus" in refuel && refuel.pendingStatus ? (
+                <PendingRefuelRow
+                  key={refuel.id}
+                  refuel={refuel as PendingRow}
+                />
+              ) : (
               <SwipeableRow
                 key={refuel.id}
                 ref={(handle) => {
@@ -876,7 +993,8 @@ export default function VehicleDetailPage() {
                   </CardContent>
                 </Card>
               </SwipeableRow>
-            ))}
+              )
+            )}
           </div>
         )}
           </div>
@@ -910,7 +1028,7 @@ export default function VehicleDetailPage() {
         <>
           {/* Usage counter + Maintenance CTA */}
           <div className="mb-6 space-y-3">
-            {maintenanceLimit > 0 ? (
+            {planUnknown ? null : maintenanceLimit > 0 ? (
               <>
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>Registros usados</span>

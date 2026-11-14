@@ -7,9 +7,12 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { OfflineIndicator } from "@/components/offline-indicator";
-import { clearCache } from "@/lib/offline-cache";
+import { OutboxSync } from "@/components/outbox-sync";
+import { clearCache, writeCache } from "@/lib/offline-cache";
+import { clearOfflinePages } from "@/lib/offline-routes";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import { planCacheKey } from "@/lib/offline-snapshot";
 import { User, LogOut, ChevronDown } from "lucide-react";
 import { UserAvatar } from "@/components/user-avatar";
 import { PROFILE_UPDATED_EVENT, getAvatarUrl } from "@/lib/avatar";
@@ -41,6 +44,11 @@ export default function AppLayout({
           .eq("id", user.id)
           .single();
         const data = dataOrThrow(res);
+        // Valores crus: o vencimento é reavaliado offline.
+        writeCache(planCacheKey(user.id), {
+          plan: data.plan,
+          plan_expires_at: data.plan_expires_at,
+        });
         setPlan(getEffectivePlan(data.plan, data.plan_expires_at));
         setAvatar({
           src: getAvatarUrl(supabase, data.avatar_path, user),
@@ -82,6 +90,11 @@ export default function AppLayout({
   const handleLogout = async () => {
     const supabase = createClient();
     clearCache("gasolinha:cache:");
+    // O HTML das páginas guardado pelo SW foi renderizado com esta sessão.
+    clearOfflinePages();
+    // A fila de abastecimentos NÃO é limpa: apagá-la perderia, em silêncio, o que
+    // o usuário digitou offline. Fica no aparelho, isolada por user_id, e é
+    // enviada quando a mesma conta entrar de novo.
     await supabase.auth.signOut();
     window.location.assign("/");
   };
@@ -178,6 +191,7 @@ export default function AppLayout({
       </header>
 
       <OfflineIndicator />
+      <OutboxSync />
 
       <main className="max-w-5xl mx-auto px-4 md:px-8 py-6">{children}</main>
     </div>

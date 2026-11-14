@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -19,6 +20,7 @@ import { InstallPromptBanner } from "@/components/install-prompt-banner";
 import { PlanStatusCard } from "@/components/plan-status-card";
 import { RenewalBanner } from "@/components/renewal-banner";
 import { readCache, writeCache } from "@/lib/offline-cache";
+import { warmOfflineRoutes } from "@/lib/offline-routes";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
 import {
   getAvgConsumption,
@@ -33,7 +35,10 @@ import {
   SwipeableRow,
   type SwipeableRowHandle,
 } from "@/components/swipeable-row";
-import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import { dataOrThrow, getCurrentUserOrOffline } from "@/lib/supabase-result";
+import { planCacheKey, readCachedPlan } from "@/lib/offline-snapshot";
+import { usePendingRefuels } from "@/lib/refuel-outbox";
+import { mergeForDisplay, type PendingRefuel } from "@/lib/refuel-sync";
 import {
   Car,
   Bike,
@@ -42,6 +47,7 @@ import {
   Fuel,
   ChevronRight,
   Gauge,
+  AlertTriangle,
 } from "lucide-react";
 
 type Refuel = {
@@ -81,7 +87,15 @@ const vehicleTypeLabel: Record<string, string> = {
   truck: "Caminhão",
 };
 
-function getVehicleStats(refuels: Refuel[]) {
+// Pendentes entram na média e no "último"; rejeitados nunca serão gravados.
+function getVehicleStats(
+  serverRefuels: Refuel[],
+  pending: PendingRefuel[],
+  vehicleId: string
+) {
+  const refuels = mergeForDisplay(serverRefuels, pending, vehicleId).filter(
+    (r) => r.pendingStatus !== "rejected"
+  );
   if (refuels.length === 0) return null;
 
   const sorted = [...refuels].sort(
@@ -103,6 +117,10 @@ export default function DashboardPage() {
   const router = useRouter();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [plan, setPlan] = useState<Plan>("free");
+  // Offline sem plano em cache: não dá para afirmar limites nem upsell.
+  const [planUnknown, setPlanUnknown] = useState(false);
+  // Dono da fila local de abastecimentos.
+  const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -110,6 +128,9 @@ export default function DashboardPage() {
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
   const [openRowId, setOpenRowId] = useState<string | null>(null);
   const rowRefs = useRef<Map<string, SwipeableRowHandle>>(new Map());
+  // A última carga ficou no cache (identidade offline ou consultas que
+  // falharam): quando a rede voltar, vale buscar de novo.
+  const lastLoadFromCache = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,11 +143,12 @@ export default function DashboardPage() {
         const supabase = createClient();
         // Antes era `if (!user) return;` sem limpar o loading: qualquer falha
         // no getUser deixava o dashboard no spinner para sempre.
-        const user = await getCurrentUser(supabase);
+        const user = await getCurrentUserOrOffline(supabase);
         if (!user) {
           router.push("/login");
           return;
         }
+        if (!cancelled) setUserId(user.id);
 
         const cacheKey = `gasolinha:cache:dashboard:${user.id}`;
         const cached = readCache<Vehicle[]>(cacheKey);
@@ -134,8 +156,25 @@ export default function DashboardPage() {
           setVehicles(cached.data);
           setLoading(false);
           showingCache = true;
+          // Com o cache na tela, o plano também vem do cache — online ou não:
+          // se as consultas abaixo falharem, o assinante não vê o plano free.
+          // Sem plano em cache, não afirma limite nenhum. A carga online sobrescreve.
+          const cachedPlan = readCachedPlan(user.id);
+          if (cachedPlan) {
+            setPlan(getEffectivePlan(cachedPlan.plan, cachedPlan.plan_expires_at));
+            setPlanUnknown(false);
+          } else {
+            setPlanUnknown(true);
+          }
         } else {
           setLoading(true);
+        }
+
+        // Sem rede não há o que buscar: fica o cache (ou o erro com retry).
+        if (user.offline) {
+          lastLoadFromCache.current = true;
+          if (!cached) throw new Error("offline sem cache");
+          return;
         }
 
         const [vehiclesRes, profileRes] = await Promise.all([
@@ -156,10 +195,21 @@ export default function DashboardPage() {
 
         setVehicles(fresh);
         writeCache(cacheKey, fresh);
+        // Só depois de uma carga online bem-sucedida: deixa as telas de cada
+        // veículo prontas para abrir a frio sem sinal (ver public/sw.js).
+        warmOfflineRoutes(fresh.map((v) => v.id));
         setPlan(getEffectivePlan(profile.plan, profile.plan_expires_at));
+        setPlanUnknown(false);
+        // Valores crus: o vencimento é reavaliado offline.
+        writeCache(planCacheKey(user.id), {
+          plan: profile.plan,
+          plan_expires_at: profile.plan_expires_at,
+        });
+        lastLoadFromCache.current = false;
         setLoading(false);
       } catch {
         if (cancelled) return;
+        if (showingCache) lastLoadFromCache.current = true;
         // Com o cache já na tela, ele fica; sem cache, erro com retry.
         if (!showingCache) setLoadError(true);
         setLoading(false);
@@ -171,6 +221,37 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [router, attempt]);
+
+  // A rede voltou (ou o app voltou ao primeiro plano) depois de uma carga
+  // feita do cache: busca de novo. Sem isso a tela só se atualizava quando a
+  // fila diminuía.
+  useEffect(() => {
+    const refetch = () => {
+      if (lastLoadFromCache.current) setAttempt((a) => a + 1);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refetch();
+    };
+    window.addEventListener("online", refetch);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("online", refetch);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  // Item que saiu da fila foi enviado (ou descartado): busca os veículos de novo.
+  // Sem checar a conexão aqui: a identidade desta tela pode ter sido lida offline
+  // e a rede voltou depois; offline o fetch só mantém o cache.
+  const pending = usePendingRefuels(userId);
+  const pendingCount = pending.length;
+  const prevPendingCount = useRef(pendingCount);
+  useEffect(() => {
+    if (pendingCount < prevPendingCount.current) {
+      setAttempt((a) => a + 1);
+    }
+    prevPendingCount.current = pendingCount;
+  }, [pendingCount]);
 
   if (loadError) {
     return <LoadErrorState onRetry={() => setAttempt((a) => a + 1)} />;
@@ -205,7 +286,8 @@ export default function DashboardPage() {
     );
   }
 
-  const canAddVehicle = vehicles.length < PLANS[plan].vehicleLimit;
+  const canAddVehicle =
+    !planUnknown && vehicles.length < PLANS[plan].vehicleLimit;
   const needsVehiclePicker = vehicles.length > 1;
 
   const handleNewRefuelClick = () => {
@@ -239,7 +321,9 @@ export default function DashboardPage() {
 
       <RenewalBanner />
 
-      <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
+      {!planUnknown && (
+        <PlanStatusCard plan={plan} vehicleCount={vehicles.length} />
+      )}
 
       <div className="space-y-3">
         <h1 className="text-xl font-semibold">Seus veículos</h1>
@@ -290,7 +374,10 @@ export default function DashboardPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           {vehicles.map((vehicle) => {
             const Icon = vehicleTypeIcon[vehicle.type] || Car;
-            const stats = getVehicleStats(vehicle.refuels);
+            const stats = getVehicleStats(vehicle.refuels, pending, vehicle.id);
+            const hasRejected = pending.some(
+              (p) => p.vehicle_id === vehicle.id && p.status === "rejected"
+            );
             return (
               <SwipeableRow
                 key={vehicle.id}
@@ -342,6 +429,12 @@ export default function DashboardPage() {
                               {vehicleTypeLabel[vehicle.type]} ·{" "}
                               {vehicle.fuel_types.map(fuelLabel).join(", ")}
                             </p>
+                            {hasRejected && (
+                              <Badge variant="destructive" className="mt-1.5">
+                                <AlertTriangle data-icon="inline-start" />
+                                Não sincronizado
+                              </Badge>
+                            )}
                           </div>
                         </div>
                         <ChevronRight className="size-4 text-muted-foreground mt-1 shrink-0" />
