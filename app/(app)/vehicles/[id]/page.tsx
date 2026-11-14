@@ -21,6 +21,8 @@ import {
 } from "@/components/swipeable-row";
 import { MaintenanceAlertCard } from "@/components/maintenance-alert-card";
 import { MaintenanceDoneDialog } from "@/components/maintenance-done-dialog";
+import { MaintenanceReminderEditDialog } from "@/components/maintenance-reminder-edit-dialog";
+import { MaintenanceRemindersList } from "@/components/maintenance-reminders-list";
 import {
   getRecalculationAfterDelete,
   getAvgConsumption,
@@ -59,6 +61,7 @@ import {
   MAINTENANCE_TYPE_ICONS,
   REMINDER_LABELS,
   getPendingAlerts,
+  listReminders,
   normalizeMaintenance,
   type Maintenance,
   type MaintenanceAlert,
@@ -148,6 +151,8 @@ export default function VehicleDetailPage() {
   const [detailMaintenanceTarget, setDetailMaintenanceTarget] =
     useState<Maintenance | null>(null);
   const [doneTarget, setDoneTarget] = useState<MaintenanceAlert | null>(null);
+  const [editReminderTarget, setEditReminderTarget] =
+    useState<MaintenanceAlert | null>(null);
   const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
   const [deletingVehicle, setDeletingVehicle] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
@@ -545,7 +550,7 @@ export default function VehicleDetailPage() {
     router.replace("/dashboard");
   }, [vehicle, vehicleId, router]);
 
-  const handleMarkedDone = useCallback(
+  const handleMaintenanceUpdated = useCallback(
     (updated: Maintenance) => {
       // Monta a lista fora do updater: o React não garante rodar o updater na
       // hora, e o writeCache gravaria a lista ainda vazia.
@@ -561,11 +566,26 @@ export default function VehicleDetailPage() {
           maintenances: nextMaintenances,
         });
       }
+    },
+    [vehicle, vehicleId, refuels, maintenances]
+  );
 
+  const handleMarkedDone = useCallback(
+    (updated: Maintenance) => {
+      handleMaintenanceUpdated(updated);
       toast.success("Manutenção marcada como feita.");
       setDoneTarget(null);
     },
-    [vehicle, vehicleId, refuels, maintenances]
+    [handleMaintenanceUpdated]
+  );
+
+  const handleReminderSaved = useCallback(
+    (updated: Maintenance, removed: boolean) => {
+      handleMaintenanceUpdated(updated);
+      toast.success(removed ? "Lembrete removido." : "Lembrete atualizado.");
+      setEditReminderTarget(null);
+    },
+    [handleMaintenanceUpdated]
   );
 
   const currentOdometer = useMemo(() => {
@@ -578,6 +598,11 @@ export default function VehicleDetailPage() {
 
   const pendingAlerts = useMemo(
     () => getPendingAlerts(maintenances, currentOdometer, getBrasiliaToday()),
+    [maintenances, currentOdometer]
+  );
+
+  const reminderEntries = useMemo(
+    () => listReminders(maintenances, currentOdometer, getBrasiliaToday()),
     [maintenances, currentOdometer]
   );
 
@@ -1067,6 +1092,19 @@ export default function VehicleDetailPage() {
               Nova manutenção
             </Button>
           </div>
+
+          {/* Reminders: todos, não só os que estão vencendo */}
+          <MaintenanceRemindersList
+            entries={reminderEntries}
+            onEdit={setEditReminderTarget}
+            onOpenMaintenance={setDetailMaintenanceTarget}
+          />
+          <MaintenanceReminderEditDialog
+            reminder={editReminderTarget}
+            currentOdometer={currentOdometer}
+            onClose={() => setEditReminderTarget(null)}
+            onSaved={handleReminderSaved}
+          />
 
           {/* Maintenance History */}
           <div>

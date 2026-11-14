@@ -106,6 +106,53 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   // spec apaga os abastecimentos a cada teste.
   users.offline = await createTestUser(admin, "offline");
   users.offline.vehicleId = await seedVehicle(admin, users.offline.id);
+  // Tutorial de primeiro uso (onboarding-tutorial.spec.ts). A marca de
+  // dispensado vive no localStorage do contexto, novo a cada teste, então os
+  // três podem ser reaproveitados entre testes do mesmo spec.
+  // free, sem veículo — vê os três passos, com o anúncio de manutenção
+  users.tutorialNovo = await createTestUser(admin, "tutorialNovo");
+
+  // pro, 1 veículo + 1 abastecimento — vê só o clipe de manutenção
+  users.tutorialPro = await createTestUser(admin, "tutorialPro", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.tutorialPro.vehicleId = await seedVehicle(admin, users.tutorialPro.id);
+  await seedRefuels(admin, users.tutorialPro.id, users.tutorialPro.vehicleId, 1);
+
+  // free, sem veículo — formas de fechar (Esc, reload com o painel aberto)
+  users.tutorialFechar = await createTestUser(admin, "tutorialFechar");
+
+  // pro, 1 moto com odômetro em 15.200 km — "já fiz" a partir do alerta de
+  // manutenção vencida. A manutenção com o lembrete vencido é semeada pelo
+  // próprio spec a cada teste, porque cada teste registra uma nova.
+  users.lembrete = await createTestUser(admin, "lembrete", {
+    plan: "pro",
+    planExpiresAt: umAnoNoFuturo,
+  });
+  users.lembrete.vehicleId = await seedVehicle(admin, users.lembrete.id, {
+    brand: "Honda",
+    model: "CG 160 Fan",
+    nickname: "Titanzinha",
+    type: "motorcycle",
+    fuel_types: ["gasoline"],
+  });
+  await seedRefuel(admin, users.lembrete.id, users.lembrete.vehicleId, {
+    odometer: 14800,
+    liters: 10,
+    total_cost: 62,
+    price_per_liter: 6.2,
+    date: "2026-10-20",
+  });
+  await seedRefuel(admin, users.lembrete.id, users.lembrete.vehicleId, {
+    odometer: 15200,
+    liters: 10,
+    total_cost: 63,
+    price_per_liter: 6.3,
+    date: "2026-11-01",
+    km_driven: 400,
+    km_per_liter: 40,
+  });
 
   saveUsers(users);
 

@@ -23,7 +23,9 @@ import { LAST_USER_KEY, dataOrThrow, getCurrentUser } from "@/lib/supabase-resul
 import { listPending } from "@/lib/refuel-outbox";
 import { logoutUnsentMessage } from "@/lib/refuel-messages";
 import { planCacheKey } from "@/lib/offline-snapshot";
-import { User, LogOut, ChevronDown } from "lucide-react";
+import { User, LogOut, ChevronDown, PlayCircle } from "lucide-react";
+import { OnboardingTutorial } from "@/components/onboarding-tutorial";
+import { getVisibleClips } from "@/lib/tutorial";
 import { UserAvatar } from "@/components/user-avatar";
 import { PROFILE_UPDATED_EVENT, getAvatarUrl } from "@/lib/avatar";
 
@@ -40,6 +42,7 @@ export default function AppLayout({
   // Quantos abastecimentos da fila ainda não subiram; > 0 abre a confirmação.
   const [unsentOnLogout, setUnsentOnLogout] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -201,6 +204,19 @@ export default function AppLayout({
                   </Link>
                   <button
                     type="button"
+                    disabled={!plan}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setTutorialOpen(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors text-left disabled:opacity-50 disabled:pointer-events-none"
+                    role="menuitem"
+                  >
+                    <PlayCircle className="size-4 text-muted-foreground" />
+                    Ver tutorial
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setMenuOpen(false);
                       requestLogout();
@@ -253,6 +269,23 @@ export default function AppLayout({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <OnboardingTutorial
+        open={tutorialOpen}
+        clips={
+          plan
+            ? getVisibleClips({
+                vehicleCount: 0,
+                refuelCount: 0,
+                maintenanceCount: 0,
+                plan,
+                mode: "review",
+              })
+            : []
+        }
+        isReturningUser={false}
+        onClose={() => setTutorialOpen(false)}
+      />
 
       <main className="max-w-5xl mx-auto px-4 md:px-8 py-6">{children}</main>
     </div>

@@ -2,14 +2,17 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
   computeRemindersForMaintenance,
+  findSupersedingMaintenance,
   getPendingAlerts,
   isMaintenanceType,
   isReminderSuperseded,
   isReminderable,
+  listReminders,
   normalizeMaintenance,
   parseDecimal,
   replaceReminder,
   sanitizeDecimal,
+  upsertCachedMaintenance,
   type Maintenance,
   type MaintenanceReminders,
 } from "@/lib/maintenance";
@@ -257,6 +260,113 @@ describe("isReminderSuperseded", () => {
   });
 });
 
+describe("findSupersedingMaintenance", () => {
+  const antiga = manutencao(
+    { oil_change: { odometer: 9_500, date: null } },
+    { id: "antiga" }
+  );
+
+  test("sem manutenção posterior do tipo, devolve null", () => {
+    assert.equal(findSupersedingMaintenance(antiga, "oil_change", [antiga]), null);
+  });
+
+  test("com várias posteriores, devolve a primeira a refazer o serviço", () => {
+    const fev = manutencao(null, { id: "fev", date: "2026-02-10" });
+    const mar = manutencao(null, { id: "mar", date: "2026-03-10" });
+    assert.equal(
+      findSupersedingMaintenance(antiga, "oil_change", [mar, antiga, fev])?.id,
+      "fev"
+    );
+  });
+});
+
+describe("listReminders", () => {
+  test("inclui lembrete distante, que não gera alerta", () => {
+    const m = manutencao({ oil_change: { odometer: 20_000, date: null } });
+    const lista = listReminders([m], ODOMETRO_ATUAL, HOJE);
+    assert.equal(lista.length, 1);
+    assert.equal(lista[0].status, "none");
+    assert.equal(lista[0].kmRemaining, 10_000);
+    assert.equal(lista[0].supersededBy, null);
+  });
+
+  test("descarta lembrete sem km e sem data", () => {
+    const m = manutencao({ oil_change: { odometer: null, date: null } });
+    assert.deepEqual(listReminders([m], ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("lista vazia devolve lista vazia", () => {
+    assert.deepEqual(listReminders([], ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("marca o superado com a manutenção que refez o serviço", () => {
+    const antiga = manutencao(
+      { oil_change: { odometer: 9_500, date: null } },
+      { id: "antiga" }
+    );
+    const nova = manutencao(
+      { oil_change: { odometer: 15_000, date: null } },
+      { id: "nova", date: "2026-02-20" }
+    );
+    const lista = listReminders([nova, antiga], ODOMETRO_ATUAL, HOJE);
+    assert.deepEqual(
+      lista.map((e) => [e.maintenance.id, e.supersededBy?.id ?? null]),
+      [
+        ["nova", null],
+        ["antiga", "nova"],
+      ]
+    );
+  });
+
+  test("ativos vêm do mais urgente ao mais folgado", () => {
+    const ambos = (reminders: MaintenanceReminders) =>
+      manutencao(reminders, { types: ["oil_change", "general_inspection"] });
+    const ordem = (m: Maintenance) =>
+      listReminders([m], ODOMETRO_ATUAL, HOJE).map((e) => e.status);
+
+    assert.deepEqual(
+      ordem(
+        ambos({
+          oil_change: { odometer: null, date: "2026-12-01" },
+          general_inspection: { odometer: 10_300, date: null },
+        })
+      ),
+      ["upcoming", "none"]
+    );
+    assert.deepEqual(
+      ordem(
+        ambos({
+          oil_change: { odometer: 10_300, date: null },
+          general_inspection: { odometer: 9_800, date: null },
+        })
+      ),
+      ["overdue", "upcoming"]
+    );
+  });
+
+  test("histórico vem depois dos ativos, do mais recente ao mais antigo", () => {
+    const atual = manutencao(
+      { oil_change: { odometer: 15_000, date: null } },
+      { id: "atual", date: "2026-02-01" }
+    );
+    const velho = manutencao(
+      { oil_change: { odometer: 5_000, date: null } },
+      { id: "velho", date: "2025-06-01" }
+    );
+    const maisVelho = manutencao(
+      { oil_change: { odometer: 1_000, date: null } },
+      { id: "mais-velho", date: "2025-01-01" }
+    );
+
+    assert.deepEqual(
+      listReminders([maisVelho, atual, velho], ODOMETRO_ATUAL, HOJE).map(
+        (e) => e.maintenance.id
+      ),
+      ["atual", "velho", "mais-velho"]
+    );
+  });
+});
+
 describe("replaceReminder", () => {
   const ambos: MaintenanceReminders = {
     oil_change: { odometer: 9_500, date: null },
@@ -412,5 +522,45 @@ describe("utilitários de formulário", () => {
     assert.equal(isMaintenanceType("lavagem"), false);
     assert.equal(isReminderable("oil_change"), true);
     assert.equal(isReminderable("tire_change"), false);
+  });
+});
+
+describe("upsertCachedMaintenance", () => {
+  test("manutenção nova entra no topo e supera o alerta da antiga", () => {
+    const antiga = manutencao(
+      { oil_change: { odometer: 9_500, date: null } },
+      { id: "antiga" }
+    );
+    assert.equal(getPendingAlerts([antiga], ODOMETRO_ATUAL, HOJE).length, 1);
+
+    const nova = manutencao(
+      { oil_change: { odometer: 11_000, date: null } },
+      { id: "nova", date: "2026-02-20", odometer: 10_000 }
+    );
+    const lista = upsertCachedMaintenance([antiga], nova);
+
+    assert.deepEqual(lista.map((m) => m.id), ["nova", "antiga"]);
+    assert.deepEqual(getPendingAlerts(lista, ODOMETRO_ATUAL, HOJE), []);
+  });
+
+  test("edição substitui no lugar e mantém o que o registro salvo não traz", () => {
+    // Como sai do `.select("*")` do update: sem os anexos, que são outra tabela.
+    type Linha = { id: string; total_cost: number; attachments?: string[] };
+    const cache: Linha[] = [
+      { id: "outra", total_cost: 100, attachments: [] },
+      { id: "m1", total_cost: 300, attachments: ["a1"] },
+    ];
+
+    const lista = upsertCachedMaintenance(cache, { id: "m1", total_cost: 350 });
+
+    assert.deepEqual(lista, [
+      { id: "outra", total_cost: 100, attachments: [] },
+      { id: "m1", total_cost: 350, attachments: ["a1"] },
+    ]);
+  });
+
+  test("sem cache, a lista é só a manutenção salva", () => {
+    const nova = manutencao(null, { id: "nova" });
+    assert.deepEqual(upsertCachedMaintenance(undefined, nova), [nova]);
   });
 });

@@ -10,6 +10,7 @@ import {
 import {
   maintenanceToFormValues,
   normalizeMaintenance,
+  upsertCachedMaintenance,
   type MaintenanceFormValues,
   type ParsedMaintenance,
 } from "@/lib/maintenance";
@@ -19,6 +20,7 @@ import {
   type MaintenanceAttachment,
 } from "@/lib/maintenance-attachments";
 import { LoadErrorState } from "@/components/load-error";
+import { updateCache } from "@/lib/offline-cache";
 import {
   SUBMIT_OFFLINE_MESSAGE,
   isNetworkFailure,
@@ -124,7 +126,9 @@ export default function EditMaintenancePage() {
         notes: values.notes,
         reminders: values.reminders,
       })
-      .eq("id", maintenanceId);
+      .eq("id", maintenanceId)
+      .select("*")
+      .single();
 
     if (updateRes.error) {
       return {
@@ -133,6 +137,16 @@ export default function EditMaintenancePage() {
           : "Erro ao atualizar manutenção. Tente novamente.",
       };
     }
+
+    // Mesmo motivo da tela de nova manutenção: a do veículo pode ficar com o
+    // cache se a busca falhar, e um lembrete editado não pode voltar ao antigo.
+    updateCache<{ maintenances?: { id: unknown }[] }>(
+      `gasolinha:cache:vehicle:${vehicleId}`,
+      (data) => ({
+        ...data,
+        maintenances: upsertCachedMaintenance(data.maintenances, updateRes.data),
+      })
+    );
 
     // Remove antes de subir: com 3 anexos, trocar um só cabe depois que o
     // antigo saiu (o trigger de limite conta as linhas).

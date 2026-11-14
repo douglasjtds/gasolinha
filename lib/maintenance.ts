@@ -263,12 +263,92 @@ export function isReminderSuperseded(
   reminderType: MaintenanceType,
   all: Maintenance[]
 ): boolean {
-  return all.some(
-    (other) =>
+  return findSupersedingMaintenance(maintenance, reminderType, all) !== null;
+}
+
+/**
+ * A manutenção que refez o serviço, ou `null` se o lembrete ainda vale. Com
+ * várias posteriores, devolve a mais antiga: foi ela que cumpriu o lembrete.
+ */
+export function findSupersedingMaintenance(
+  maintenance: Maintenance,
+  reminderType: MaintenanceType,
+  all: Maintenance[]
+): Maintenance | null {
+  let found: Maintenance | null = null;
+  for (const other of all) {
+    if (
       other.id !== maintenance.id &&
       other.types.includes(reminderType) &&
-      isLaterThan(other, maintenance)
+      isLaterThan(other, maintenance) &&
+      (found === null || isLaterThan(found, other))
+    ) {
+      found = other;
+    }
+  }
+  return found;
+}
+
+export type ReminderEntry = MaintenanceAlert & {
+  supersededBy: Maintenance | null;
+};
+
+const STATUS_ORDER: Record<MaintenanceAlertStatus, number> = {
+  overdue: 0,
+  upcoming: 1,
+  none: 2,
+};
+
+/** Menor folga entre km e dias; quem não tem nenhum dos dois vai para o fim. */
+function urgency(a: MaintenanceAlert): number {
+  const values = [a.kmRemaining, a.daysRemaining].filter(
+    (v): v is number => v !== null
   );
+  return values.length > 0 ? Math.min(...values) : Infinity;
+}
+
+/**
+ * Todos os lembretes do veículo, vencendo ou não. Os que valem vêm primeiro,
+ * do mais urgente ao mais folgado; os superados vêm depois, como histórico,
+ * da manutenção mais recente para a mais antiga.
+ */
+export function listReminders(
+  maintenances: Maintenance[],
+  currentOdometer: number | null,
+  today: string
+): ReminderEntry[] {
+  const entries: ReminderEntry[] = maintenances
+    .flatMap((m) => computeRemindersForMaintenance(m, currentOdometer, today))
+    .filter((a) => {
+      const r = a.maintenance.reminders?.[a.reminderType];
+      return r != null && (r.odometer != null || r.date != null);
+    })
+    .map((a) => ({
+      ...a,
+      supersededBy: findSupersedingMaintenance(
+        a.maintenance,
+        a.reminderType,
+        maintenances
+      ),
+    }));
+
+  const active = entries
+    .filter((e) => e.supersededBy === null)
+    .sort(
+      (a, b) =>
+        STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+        urgency(a) - urgency(b)
+    );
+  const history = entries
+    .filter((e) => e.supersededBy !== null)
+    .sort((a, b) =>
+      isLaterThan(a.maintenance, b.maintenance)
+        ? -1
+        : isLaterThan(b.maintenance, a.maintenance)
+          ? 1
+          : 0
+    );
+  return [...active, ...history];
 }
 
 export function getPendingAlerts(
@@ -350,4 +430,24 @@ export function maintenanceToFormValues(m: Maintenance): MaintenanceFormValues {
       inspection?.odometer != null ? String(inspection.odometer) : "",
     inspectionNextDate: inspection?.date ?? "",
   };
+}
+
+/**
+ * Coloca a manutenção salva na lista em cache da tela do veículo, por cima da
+ * versão antiga se houver. Campos que o registro salvo não traz (os anexos,
+ * que vêm de outra tabela) ficam como estavam no cache.
+ *
+ * Existe porque a tela do veículo mostra o cache primeiro e, se a busca no
+ * servidor falhar (rede móvel instável), fica com ele. Sem isto, depois de
+ * registrar a troca de óleo pelo alerta vencido, o alerta antigo continuava na
+ * tela: o cache não sabia da manutenção nova que o supera.
+ */
+export function upsertCachedMaintenance<T extends { id: unknown }>(
+  cached: T[] | undefined,
+  saved: T
+): T[] {
+  const list = cached ?? [];
+  const previous = list.find((m) => m.id === saved.id);
+  if (!previous) return [saved, ...list];
+  return list.map((m) => (m.id === saved.id ? { ...previous, ...saved } : m));
 }

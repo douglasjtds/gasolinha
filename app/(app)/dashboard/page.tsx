@@ -30,6 +30,7 @@ import { fuelLabel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
 import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
 import { OfflineNoticeBanner } from "@/components/offline-notice-banner";
+import { OnboardingTutorial } from "@/components/onboarding-tutorial";
 import { InfoPopover } from "@/components/info-popover";
 import { LoadErrorState } from "@/components/load-error";
 import {
@@ -40,6 +41,12 @@ import { dataOrThrow, getCurrentUserOrOffline } from "@/lib/supabase-result";
 import { planCacheKey, readCachedPlan } from "@/lib/offline-snapshot";
 import { usePendingRefuels } from "@/lib/refuel-outbox";
 import { mergeForDisplay, type PendingRefuel } from "@/lib/refuel-sync";
+import {
+  dismissTutorial,
+  getVisibleClips,
+  isTutorialDismissed,
+  type VisibleClip,
+} from "@/lib/tutorial";
 import {
   Car,
   Bike,
@@ -132,9 +139,51 @@ export default function DashboardPage() {
   // A última carga ficou no cache (identidade offline ou consultas que
   // falharam): quando a rede voltar, vale buscar de novo.
   const lastLoadFromCache = useRef(false);
+  const [tutorialClips, setTutorialClips] = useState<VisibleClip[]>([]);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+
+    // Só depois do fetch fresco, nunca do cache: os clipes saem dos dados.
+    // Qualquer falha aqui só deixa de abrir o tutorial — sem toast, e sem
+    // derrubar o dashboard que já carregou.
+    async function openTutorialIfNeeded(
+      supabase: ReturnType<typeof createClient>,
+      uid: string,
+      fresh: Vehicle[],
+      effectivePlan: Plan
+    ) {
+      try {
+        if (isTutorialDismissed(uid)) return;
+        const { count, error } = await supabase
+          .from("maintenances")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", uid);
+        if (cancelled || error || count === null) return;
+
+        const clips = getVisibleClips({
+          vehicleCount: fresh.length,
+          refuelCount: fresh.reduce((sum, v) => sum + v.refuels.length, 0),
+          maintenanceCount: count,
+          plan: effectivePlan,
+          mode: "auto",
+        });
+        if (clips.length === 0) {
+          // Nada a mostrar: dispensa para não repetir a contagem a cada montagem.
+          dismissTutorial(uid);
+          return;
+        }
+
+        // Marca já ao abrir, não só ao fechar: recarregar ou sair do app com o
+        // painel aberto também conta como ter visto (decisão do plano).
+        dismissTutorial(uid);
+        setTutorialClips(clips);
+        setTutorialOpen(true);
+      } catch {
+        // tutorial é opcional
+      }
+    }
 
     async function fetchData() {
       setLoadError(false);
@@ -194,12 +243,16 @@ export default function DashboardPage() {
         const profile = dataOrThrow(profileRes);
         if (cancelled) return;
 
+        const effectivePlan = getEffectivePlan(
+          profile.plan,
+          profile.plan_expires_at
+        );
         setVehicles(fresh);
         writeCache(cacheKey, fresh);
         // Só depois de uma carga online bem-sucedida: deixa as telas de cada
         // veículo prontas para abrir a frio sem sinal (ver public/sw.js).
         warmOfflineRoutes(fresh.map((v) => v.id));
-        setPlan(getEffectivePlan(profile.plan, profile.plan_expires_at));
+        setPlan(effectivePlan);
         setPlanUnknown(false);
         // Valores crus: o vencimento é reavaliado offline.
         writeCache(planCacheKey(user.id), {
@@ -208,6 +261,7 @@ export default function DashboardPage() {
         });
         lastLoadFromCache.current = false;
         setLoading(false);
+        void openTutorialIfNeeded(supabase, user.id, fresh, effectivePlan);
       } catch {
         if (cancelled) return;
         if (showingCache) lastLoadFromCache.current = true;
@@ -266,9 +320,22 @@ export default function DashboardPage() {
     );
   }
 
+  const tutorial = (
+    <OnboardingTutorial
+      open={tutorialOpen}
+      clips={tutorialClips}
+      isReturningUser={vehicles.length > 0}
+      onClose={() => {
+        if (userId) dismissTutorial(userId);
+        setTutorialOpen(false);
+      }}
+    />
+  );
+
   if (vehicles.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-center">
+        {tutorial}
         <div className="rounded-full bg-muted p-4 mb-4">
           <Car className="size-8 text-muted-foreground" />
         </div>
@@ -316,6 +383,8 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-6">
+      {tutorial}
+
       <InstallPromptBanner vehicleCount={vehicles.length} />
 
       <OfflineNoticeBanner vehicleCount={vehicles.length} />

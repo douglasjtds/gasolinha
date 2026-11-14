@@ -43,3 +43,13 @@ export function clearCache(prefix?: string): void {
     // ignore
   }
 }
+
+/**
+ * Reescreve uma entrada já existente. Sem entrada, não faz nada: quem abrir a
+ * tela depois busca do servidor de qualquer jeito.
+ */
+export function updateCache<T>(key: string, update: (data: T) => T): void {
+  const entry = readCache<T>(key);
+  if (!entry) return;
+  writeCache(key, update(entry.data));
+}

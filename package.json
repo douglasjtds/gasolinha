@@ -15,6 +15,7 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:headed": "playwright test --headed",
+    "tutorial:record": "playwright test -c playwright.tutorial.config.ts && node scripts/encode-tutorial.mjs",
     "generate-icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
