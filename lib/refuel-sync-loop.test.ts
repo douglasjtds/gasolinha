@@ -1,7 +1,13 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createSingleFlight, runSync, type OutboxOps, type SyncResult } from "@/lib/refuel-sync-loop";
+import {
+  MAX_TRANSIENT_ATTEMPTS,
+  createSingleFlight,
+  runSync,
+  type OutboxOps,
+  type SyncResult,
+} from "@/lib/refuel-sync-loop";
 import type { PendingRefuel } from "@/lib/refuel-sync";
 
 const U = "u1";
@@ -70,12 +76,17 @@ function fake(script: { prev?: Res[]; exists?: Res[]; insert?: Res[] }) {
 function ops(items: PendingRefuel[]) {
   const removed: string[] = [];
   const rejected: [string, PendingRefuel["error"]][] = [];
+  const attempts: Record<string, number> = {};
   const o: OutboxOps = {
     listPending: async () => items,
     removePending: async (id) => void removed.push(id),
     markRejected: async (id, e) => void rejected.push([id, e]),
+    noteTransientFailure: async (id) => {
+      attempts[id] = (attempts[id] ?? 0) + 1;
+      return attempts[id];
+    },
   };
-  return { o, removed, rejected };
+  return { o, removed, rejected, attempts };
 }
 
 describe("runSync", () => {
@@ -179,6 +190,49 @@ describe("runSync", () => {
     assert.deepEqual(r, { synced: 0, rejected: 0, stoppedByNetwork: true });
     assert.deepEqual(calls, ["prev", "insert"]);
     assert.deepEqual([removed, rejected], [[], []]);
+  });
+
+  test("erro transitório conta a tentativa do item; timeout de rede não conta", async () => {
+    const t = fake({ prev: [ok([])], insert: [{ status: 503, error: { message: "x" } }] });
+    const a = ops([item("a", 100)]);
+    await runSync(t.supabase, U, a.o);
+    assert.deepEqual(a.attempts, { a: 1 });
+
+    const n = fake({ prev: [ok([])], insert: [{ status: 0, error: { message: "TimeoutError" } }] });
+    const b = ops([item("a", 100)]);
+    await runSync(n.supabase, U, b.o);
+    assert.deepEqual(b.attempts, {});
+  });
+
+  test("na 5ª falha transitória seguida o item vira rejeitado (unknown) e a execução para", async () => {
+    const o5 = ops([item("a", 100), item("b", 200)]);
+    let last: SyncResult | undefined;
+    for (let i = 1; i <= MAX_TRANSIENT_ATTEMPTS; i++) {
+      const f = fake({
+        prev: [ok([])],
+        insert: [{ status: 500, error: { message: "Internal Server Error" } }],
+        exists: [ok([])],
+      });
+      last = await runSync(f.supabase, U, o5.o);
+      if (i < MAX_TRANSIENT_ATTEMPTS) assert.deepEqual(o5.rejected, []);
+    }
+    assert.equal(MAX_TRANSIENT_ATTEMPTS, 5);
+    assert.deepEqual(o5.rejected, [["a", "unknown"]]);
+    assert.deepEqual(last, { synced: 0, rejected: 1, stoppedByNetwork: true });
+    assert.deepEqual(o5.removed, []);
+  });
+
+  test("no teto, se a linha já está no servidor o item sai como sincronizado", async () => {
+    const o5 = ops([item("a", 100)]);
+    o5.attempts.a = MAX_TRANSIENT_ATTEMPTS - 1;
+    const f = fake({
+      prev: [ok([])],
+      insert: [{ status: 500, error: { message: "x" } }],
+      exists: [ok([{ id: "a" }])],
+    });
+    const r = await runSync(f.supabase, U, o5.o);
+    assert.deepEqual([o5.removed, o5.rejected], [["a"], []]);
+    assert.equal(r.synced, 1);
   });
 
   test("insert com timeout para a execução e mantém pendente", async () => {

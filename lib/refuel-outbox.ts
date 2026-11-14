@@ -135,13 +135,36 @@ export async function retryPending(id: string): Promise<void> {
     const getReq = store.get(id);
     getReq.onsuccess = () => {
       const item = getReq.result as PendingRefuel | undefined;
-      if (item) store.put({ ...item, status: "pending", error: null });
+      if (item) store.put({ ...item, status: "pending", error: null, attempts: 0 });
     };
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error("transação falhou"));
     tx.onabort = () => reject(tx.error ?? new Error("transação abortada"));
   });
   notifyChanged();
+}
+
+// Soma uma resposta transitória do servidor ao item e devolve o total. Sem
+// notifyChanged: nada na tela depende desse contador.
+export async function noteTransientFailure(id: string): Promise<number> {
+  if (!hasIndexedDB()) return 0;
+  const db = await openDb();
+  let attempts = 0;
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const item = getReq.result as PendingRefuel | undefined;
+      if (!item) return;
+      attempts = (item.attempts ?? 0) + 1;
+      store.put({ ...item, attempts });
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("transação falhou"));
+    tx.onabort = () => reject(tx.error ?? new Error("transação abortada"));
+  });
+  return attempts;
 }
 
 export async function removePending(id: string): Promise<void> {

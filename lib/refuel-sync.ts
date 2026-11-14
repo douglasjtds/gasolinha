@@ -14,6 +14,9 @@ export type PendingRefuel = {
   created_at: string; // ISO
   status: "pending" | "rejected";
   error: "refuel_limit_reached" | "odometer_conflict" | "unknown" | null;
+  // Respostas transitórias do servidor (5xx, 429, 401) já recebidas no envio
+  // deste item — ver MAX_TRANSIENT_ATTEMPTS em lib/refuel-sync-loop.ts.
+  attempts?: number;
 };
 
 export type CachedPlan = { plan: string | null; plan_expires_at: string | null };

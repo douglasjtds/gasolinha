@@ -28,6 +28,12 @@ export const sendingMessage = (n: number) =>
 export const notSentMessage = (n: number) =>
   refuelCount(n, "abastecimento não enviado", "abastecimentos não enviados");
 
+// Confirmação ao sair da conta com itens ainda na fila (pendentes ou rejeitados).
+export const logoutUnsentMessage = (n: number) =>
+  n === 1
+    ? "Você tem 1 abastecimento que ainda não foi enviado. Ele fica guardado neste aparelho e será enviado quando você entrar de novo nesta conta."
+    : `Você tem ${n} abastecimentos que ainda não foram enviados. Eles ficam guardados neste aparelho e serão enviados quando você entrar de novo nesta conta.`;
+
 export const OFFLINE_SAVED_MESSAGE =
   "Salvo offline — será enviado quando houver internet";
 

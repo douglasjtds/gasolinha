@@ -2,6 +2,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   consumeOfflineSavedToast,
+  logoutUnsentMessage,
   markOfflineSavedToast,
   notSentMessage,
   rejectedMessage,
@@ -57,4 +58,15 @@ test("toast de salvo offline: sem sessionStorage, marcar avisa que não deu", ()
   fakeSessionStorage({ throws: true });
   assert.equal(markOfflineSavedToast("v1"), false);
   assert.equal(consumeOfflineSavedToast("v1"), false);
+});
+
+test("aviso de logout com itens não enviados, singular e plural", () => {
+  assert.equal(
+    logoutUnsentMessage(1),
+    "Você tem 1 abastecimento que ainda não foi enviado. Ele fica guardado neste aparelho e será enviado quando você entrar de novo nesta conta."
+  );
+  assert.equal(
+    logoutUnsentMessage(3),
+    "Você tem 3 abastecimentos que ainda não foram enviados. Eles ficam guardados neste aparelho e serão enviados quando você entrar de novo nesta conta."
+  );
 });

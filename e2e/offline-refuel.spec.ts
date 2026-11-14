@@ -473,4 +473,70 @@ test.describe("abastecimento offline — usuário free com veículo", () => {
     await expect(page.getByText("1 abastecimento aguardando envio.")).toBeVisible();
     expect(await idsNaFila(page)).toHaveLength(1);
   });
+
+  test("erro transitório repetido 5 vezes vira Não sincronizado, com Tentar de novo", async ({
+    page,
+  }) => {
+    const { offline } = loadUsers();
+    await visitarVeiculo(page, offline.vehicleId!);
+    await enfileirarOffline(page, offline.vehicleId!, "10000");
+
+    await religarRede(page);
+    let posts = 0;
+    await page.route("**/rest/v1/refuels*", (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      posts++;
+      return route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ message: "indisponível" }),
+      });
+    });
+
+    // Cada "online" dispara uma execução; a 5ª resposta transitória do mesmo
+    // item o tira do "aguardando envio" eterno.
+    for (let n = 1; n <= 5; n++) {
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await expect.poll(() => posts).toBeGreaterThanOrEqual(n);
+      await expect(page.getByText(/Enviando/)).toHaveCount(0);
+    }
+
+    const row = page.getByTestId("pending-refuel-row");
+    await expect(row).toContainText("Não sincronizado");
+    await expect(row).toContainText("Não foi possível enviar");
+    await expect(row.getByRole("button", { name: "Tentar de novo" })).toBeVisible();
+    await expect(page.getByText(/1 abastecimento não enviado/)).toBeVisible();
+    // Nada se perde: o item continua na fila, e nada foi gravado no servidor.
+    expect(await idsNaFila(page)).toHaveLength(1);
+    expect(await refuelsNoServidor(offline.id)).toHaveLength(0);
+  });
+
+  test("sair com item na fila pede confirmação; cancelar mantém a sessão e a fila", async ({
+    page,
+  }) => {
+    const { offline } = loadUsers();
+    await visitarVeiculo(page, offline.vehicleId!);
+    await enfileirarOffline(page, offline.vehicleId!, "10000");
+
+    await page.getByRole("button", { name: "Menu da conta" }).click();
+    await page.getByRole("menuitem", { name: "Sair" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "Sair com abastecimentos não enviados?" })
+    ).toBeVisible();
+    await expect(
+      page.getByText(
+        "Você tem 1 abastecimento que ainda não foi enviado. Ele fica guardado neste aparelho e será enviado quando você entrar de novo nesta conta."
+      )
+    ).toBeVisible();
+
+    // Não confirma a saída: o signOut revogaria a sessão que os outros testes
+    // deste arquivo compartilham.
+    await page.getByRole("button", { name: "Cancelar" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Sair com abastecimentos não enviados?" })
+    ).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/vehicles/${offline.vehicleId}$`));
+    expect(await idsNaFila(page)).toHaveLength(1);
+  });
 });

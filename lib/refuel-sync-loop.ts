@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { listPending, markRejected, removePending } from "@/lib/refuel-outbox";
+import type {
+  listPending,
+  markRejected,
+  noteTransientFailure,
+  removePending,
+} from "@/lib/refuel-outbox";
 import {
   buildInsertRow,
   classifyInsertResult,
@@ -17,7 +22,15 @@ export type OutboxOps = {
   listPending: typeof listPending;
   markRejected: typeof markRejected;
   removePending: typeof removePending;
+  noteTransientFailure: typeof noteTransientFailure;
 };
+
+// Erro transitório do servidor (5xx, 429, sessão expirada) mantém o item
+// pendente — mas um 5xx determinístico (bug de trigger, por exemplo) nunca passa.
+// Depois deste número de respostas transitórias para o mesmo item ele vira
+// "não enviado" (unknown), com "Tentar de novo", em vez de ficar aguardando
+// para sempre sem o usuário saber. Queda de rede e timeout não contam.
+export const MAX_TRANSIENT_ATTEMPTS = 5;
 
 // Teto de cada consulta do sync. Com sinal fraco a requisição pode ficar
 // pendurada sem nunca falhar; o abort chega como { status: 0 } (igual à queda de
@@ -104,7 +117,18 @@ export async function runSync(
         .insert(buildInsertRow(item, prev))
         .abortSignal(timeout())
     );
-    if (outcome === "network" || outcome === "transient") {
+    if (outcome === "network") {
+      result.stoppedByNetwork = true;
+      break;
+    }
+    if (outcome === "transient") {
+      // O servidor respondeu, só que com erro: conta para o teto do item. No
+      // teto ele é rejeitado (se a linha não estiver lá); a execução para de
+      // qualquer jeito, porque o servidor não está aceitando gravações.
+      const attempts = await ops.noteTransientFailure(item.id);
+      if (attempts >= MAX_TRANSIENT_ATTEMPTS) {
+        await rejectUnlessOnServer(item, "unknown");
+      }
       result.stoppedByNetwork = true;
       break;
     }

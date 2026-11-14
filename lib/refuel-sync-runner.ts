@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { listPending, markRejected, removePending } from "@/lib/refuel-outbox";
+import {
+  listPending,
+  markRejected,
+  noteTransientFailure,
+  removePending,
+} from "@/lib/refuel-outbox";
 import {
   createSingleFlight,
   runSync,
@@ -9,7 +14,12 @@ import {
 
 export type { SyncResult };
 
-const realOps: OutboxOps = { listPending, markRejected, removePending };
+const realOps: OutboxOps = {
+  listPending,
+  markRejected,
+  noteTransientFailure,
+  removePending,
+};
 
 // Uma execução por vez, com rodada extra para quem chama no meio de uma — ver
 // createSingleFlight em lib/refuel-sync-loop.ts.
