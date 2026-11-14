@@ -21,6 +21,7 @@ import { test as base, expect } from "@playwright/test";
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
  * 5. O aviso de novidade do resumo de abastecimentos selecionados, na tela do
  *    veículo, segue o mesmo esquema: `hideSelectionSummaryNotice: false` liga.
+ *    Idem para o aviso do registro offline, no dashboard: `hideOfflineNotice`.
  *
  * A captura de erros existe porque as telas logadas são client components que
  * buscam do Supabase no useEffect e, se a busca falhar, várias delas ficam no
@@ -33,12 +34,14 @@ export const test = base.extend<{
   preparedPage: void;
   hideGnvNotice: boolean;
   hideSelectionSummaryNotice: boolean;
+  hideOfflineNotice: boolean;
 }>({
   hideGnvNotice: [true, { option: true }],
   hideSelectionSummaryNotice: [true, { option: true }],
+  hideOfflineNotice: [true, { option: true }],
   preparedPage: [
     async (
-      { context, page, hideGnvNotice, hideSelectionSummaryNotice },
+      { context, page, hideGnvNotice, hideSelectionSummaryNotice, hideOfflineNotice },
       use,
       testInfo
     ) => {
@@ -70,7 +73,7 @@ export const test = base.extend<{
         }
       });
 
-      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao }) => {
+      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao, esconderAvisoOffline }) => {
         Object.defineProperty(navigator, "serviceWorker", {
           configurable: true,
           get: () => ({
@@ -98,10 +101,20 @@ export const test = base.extend<{
               String(Date.now())
             );
           }
+          if (esconderAvisoOffline) {
+            window.localStorage.setItem(
+              "gasolinha:offline-notice-done",
+              String(Date.now())
+            );
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
-      }, { esconderAvisoGnv: hideGnvNotice, esconderAvisoSelecao: hideSelectionSummaryNotice });
+      }, {
+        esconderAvisoGnv: hideGnvNotice,
+        esconderAvisoSelecao: hideSelectionSummaryNotice,
+        esconderAvisoOffline: hideOfflineNotice,
+      });
 
       await use();
 

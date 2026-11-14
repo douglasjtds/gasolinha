@@ -29,6 +29,7 @@ import {
 import { fuelLabel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
 import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
+import { OfflineNoticeBanner } from "@/components/offline-notice-banner";
 import { InfoPopover } from "@/components/info-popover";
 import { LoadErrorState } from "@/components/load-error";
 import {
@@ -316,6 +317,8 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       <InstallPromptBanner vehicleCount={vehicles.length} />
+
+      <OfflineNoticeBanner vehicleCount={vehicles.length} />
 
       <GnvNoticeBanner vehicles={vehicles} />
 

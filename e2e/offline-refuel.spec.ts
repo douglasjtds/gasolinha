@@ -22,6 +22,17 @@ test.describe.configure({ mode: "serial" });
 
 const ERRO_TITULO = "Não foi possível carregar";
 
+// Tira o plano do cache (como faz a limpeza depois de editar um veículo).
+// Espera a rede assentar antes: o layout busca o perfil ao montar e regrava o
+// plano quando a resposta chega — removido antes disso, ele voltava logo em
+// seguida e o teste via o plano Grátis de novo, de vez em quando.
+async function removerPlanoDoCache(page: Page, userId: string) {
+  await page.waitForLoadState("networkidle");
+  await page.evaluate((id) => {
+    window.localStorage.removeItem(`gasolinha:cache:plan:${id}`);
+  }, userId);
+}
+
 test.describe("leitura offline — usuário free com veículo", () => {
   test.use({ storageState: storageStatePath("offline") });
 
@@ -60,9 +71,7 @@ test.describe("leitura offline — usuário free com veículo", () => {
     await expect(page.getByText("Registros usados")).toBeVisible();
 
     // O plano some do cache (ex.: limpeza após editar veículo).
-    await page.evaluate((id) => {
-      window.localStorage.removeItem(`gasolinha:cache:plan:${id}`);
-    }, offline.id);
+    await removerPlanoDoCache(page, offline.id);
 
     await cortarRede(page);
     await page.reload();
@@ -242,9 +251,7 @@ test.describe("abastecimento offline — usuário free com veículo", () => {
     const { offline } = loadUsers();
     await seedRefuels(createAdminClient(), offline.id, offline.vehicleId!, 5);
     await visitarVeiculo(page, offline.vehicleId!);
-    await page.evaluate((id) => {
-      window.localStorage.removeItem(`gasolinha:cache:plan:${id}`);
-    }, offline.id);
+    await removerPlanoDoCache(page, offline.id);
 
     await cortarRede(page);
     await page.goto(`/vehicles/${offline.vehicleId}/refuel/new`);
@@ -538,5 +545,45 @@ test.describe("abastecimento offline — usuário free com veículo", () => {
     ).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(`/vehicles/${offline.vehicleId}$`));
     expect(await idsNaFila(page)).toHaveLength(1);
+  });
+});
+
+test.describe("aviso da novidade — registro sem internet", () => {
+  test.use({ storageState: storageStatePath("offline"), hideOfflineNotice: false });
+
+  test("aparece no dashboard e some de vez ao tocar em Entendi", async ({ page }) => {
+    await page.goto("/dashboard");
+
+    const aviso = page.getByTestId("offline-notice");
+    await expect(aviso).toBeVisible();
+    await expect(aviso).toContainText("Novidade: registre sem internet");
+    await expect(aviso).toContainText(
+      "Sem sinal no posto? Registre o abastecimento mesmo assim: ele fica salvo no aparelho, aparece como Pendente e é enviado sozinho quando a internet voltar."
+    );
+
+    await aviso.getByRole("button", { name: "Entendi" }).click();
+    await expect(page.getByTestId("offline-notice")).toHaveCount(0);
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Seus veículos" })).toBeVisible();
+    await expect(page.getByTestId("offline-notice")).toHaveCount(0);
+  });
+
+  test("o X também dispensa", async ({ page }) => {
+    await page.goto("/dashboard");
+    const aviso = page.getByTestId("offline-notice");
+    await expect(aviso).toBeVisible();
+    await aviso.getByRole("button", { name: "Dispensar" }).click();
+    await expect(page.getByTestId("offline-notice")).toHaveCount(0);
+  });
+
+  test("depois de 3 sessões o aviso não aparece mais", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem("gasolinha:offline-notice-views", "3");
+    });
+    await page.goto("/dashboard");
+
+    await expect(page.getByRole("heading", { name: "Seus veículos" })).toBeVisible();
+    await expect(page.getByTestId("offline-notice")).toHaveCount(0);
   });
 });
