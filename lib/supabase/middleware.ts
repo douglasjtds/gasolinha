@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNextPath } from "@/lib/auth-redirect";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -39,6 +40,7 @@ export async function updateSession(request: NextRequest) {
     "/settings",
     "/account",
     "/assinatura",
+    "/transferir",
     // Só faz sentido com a sessão que o link de recuperação abre. Sem ela
     // (link expirado, aberto em outro navegador), o login explica o que fazer.
     "/redefinir-senha",
@@ -50,6 +52,7 @@ export async function updateSession(request: NextRequest) {
   if (isProtected && !user) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = `?next=${encodeURIComponent(pathname + request.nextUrl.search)}`;
     const redirectResponse = NextResponse.redirect(url);
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie.name, cookie.value);
@@ -59,8 +62,8 @@ export async function updateSession(request: NextRequest) {
 
   // Auth routes: redirect to dashboard if already authenticated
   if ((pathname === "/login" || pathname === "/signup") && user) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    const destination = safeNextPath(request.nextUrl.searchParams.get("next"));
+    const url = new URL(destination, request.nextUrl.origin);
     const redirectResponse = NextResponse.redirect(url);
     supabaseResponse.cookies.getAll().forEach((cookie) => {
       redirectResponse.cookies.set(cookie.name, cookie.value);
