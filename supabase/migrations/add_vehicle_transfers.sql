@@ -19,10 +19,15 @@ BEGIN;
 -- ============================================================
 -- Tabela vehicle_transfers
 -- ============================================================
+-- vehicle_id e from_user_id são anuláveis com ON DELETE SET NULL (e não
+-- CASCADE) de propósito: se o vendedor apagar a conta, a linha da
+-- transferência sobrevive e com ela o inherited_from_transfer_id das cópias do
+-- comprador. Com CASCADE, o SET NULL em refuels/maintenances faria o histórico
+-- herdado virar "próprio" (editável e contando no limite do plano).
 CREATE TABLE IF NOT EXISTS public.vehicle_transfers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  vehicle_id UUID NOT NULL REFERENCES public.vehicles(id) ON DELETE CASCADE,
-  from_user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  vehicle_id UUID REFERENCES public.vehicles(id) ON DELETE SET NULL,
+  from_user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   to_user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   code TEXT NOT NULL UNIQUE,
   include_refuels BOOLEAN NOT NULL,
@@ -241,6 +246,58 @@ CREATE TRIGGER protect_transferred_records
   FOR EACH ROW EXECUTE FUNCTION public.protect_transferred_records();
 
 -- ============================================================
+-- Proteção dos anexos de manutenção herdada ou de veículo vendido
+-- ============================================================
+-- Mesmo critério de papel: a rota de aceite insere os anexos copiados com o
+-- service role e passa. O cascade de uma manutenção apagada também passa (a
+-- manutenção já sumiu quando o anexo é apagado, então o EXISTS não acha nada).
+CREATE OR REPLACE FUNCTION public.protect_transferred_attachments()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = ''
+AS $$
+BEGIN
+  IF auth.role() IS DISTINCT FROM 'authenticated' THEN
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.maintenances m
+    JOIN public.vehicles v ON v.id = m.vehicle_id
+    WHERE v.sold_at IS NOT NULL
+      AND (
+        (TG_OP <> 'INSERT' AND m.id = OLD.maintenance_id)
+        OR (TG_OP <> 'DELETE' AND m.id = NEW.maintenance_id)
+      )
+  ) THEN
+    RAISE EXCEPTION 'vehicle_sold_read_only' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.maintenances m
+    WHERE m.inherited_from_transfer_id IS NOT NULL
+      AND (
+        (TG_OP <> 'INSERT' AND m.id = OLD.maintenance_id)
+        OR (TG_OP <> 'DELETE' AND m.id = NEW.maintenance_id)
+      )
+  ) THEN
+    RAISE EXCEPTION 'inherited_read_only' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS protect_transferred_attachments ON public.maintenance_attachments;
+CREATE TRIGGER protect_transferred_attachments
+  BEFORE INSERT OR UPDATE OR DELETE ON public.maintenance_attachments
+  FOR EACH ROW EXECUTE FUNCTION public.protect_transferred_attachments();
+
+-- ============================================================
 -- Proteção dos campos de transferência em vehicles
 -- ============================================================
 -- Mesmo critério de papel do trigger acima. Ordem em vehicles:
@@ -293,6 +350,10 @@ CREATE TRIGGER protect_vehicle_transfer_fields
 -- lá. Qualquer RAISE aqui desfaz tudo: inclusive o vehicle_limit_reached do
 -- INSERT do veículo, que deixa a transferência 'pending' para o comprador
 -- tentar de novo depois de liberar uma vaga.
+--
+-- Transferência órfã (vendedor apagou a conta ou o veículo: vehicle_id ou
+-- from_user_id NULL) cai em transfer_vehicle_unavailable, porque o SELECT do
+-- veículo de origem não acha nada.
 --
 -- Concorrência: o SELECT ... FOR UPDATE serializa aceites do mesmo código. O
 -- segundo espera o primeiro terminar, relê a linha já 'accepted' e recebe

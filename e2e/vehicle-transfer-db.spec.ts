@@ -456,3 +456,105 @@ test("dois aceites simultâneos do mesmo código: só um vence", async () => {
   expect(Number(r!.price_per_liter)).toBe(6);
   expect(r!.notes).toBe("posto 0");
 });
+
+function linhaDeAnexo(userId: string, maintenanceId: string, nome: string) {
+  return {
+    maintenance_id: maintenanceId,
+    user_id: userId,
+    storage_path: `${userId}/${maintenanceId}/${nome}`,
+    file_name: nome,
+    mime_type: "application/pdf",
+    size_bytes: 10,
+  };
+}
+
+test("anexo de manutenção herdada: comprador não adiciona nem remove", async () => {
+  const cliente = await signInAs(comprador);
+  const { data: herdada } = await admin
+    .from("maintenances")
+    .select("id")
+    .eq("inherited_from_transfer_id", transferenciaPrincipal.id)
+    .limit(1)
+    .single();
+
+  const inserir = await cliente
+    .from("maintenance_attachments")
+    .insert(linhaDeAnexo(comprador.id, herdada!.id, "novo.pdf"));
+  expect(inserir.error?.message).toContain("inherited_read_only");
+
+  // Service role passa: é como a rota de aceite grava os anexos copiados.
+  const { data: copiado, error } = await admin
+    .from("maintenance_attachments")
+    .insert(linhaDeAnexo(comprador.id, herdada!.id, "copiado.pdf"))
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+
+  const apagar = await cliente.from("maintenance_attachments").delete().eq("id", copiado!.id);
+  expect(apagar.error?.message).toContain("inherited_read_only");
+});
+
+test("anexo de manutenção de veículo vendido: vendedor não adiciona nem remove", async () => {
+  const cliente = await signInAs(vendedor);
+  const { data: manutencao } = await admin
+    .from("maintenances")
+    .select("id")
+    .eq("vehicle_id", veiculoVendido)
+    .limit(1)
+    .single();
+
+  const inserir = await cliente
+    .from("maintenance_attachments")
+    .insert(linhaDeAnexo(vendedor.id, manutencao!.id, "novo.pdf"));
+  expect(inserir.error?.message).toContain("vehicle_sold_read_only");
+
+  const { data: antigo, error } = await admin
+    .from("maintenance_attachments")
+    .insert(linhaDeAnexo(vendedor.id, manutencao!.id, "antigo.pdf"))
+    .select("id")
+    .single();
+  expect(error).toBeNull();
+
+  const apagar = await cliente.from("maintenance_attachments").delete().eq("id", antigo!.id);
+  expect(apagar.error?.message).toContain("vehicle_sold_read_only");
+});
+
+// Por último: apaga o vendedor de verdade.
+test("vendedor apaga a conta: as cópias do comprador continuam herdadas", async () => {
+  await deleteTestUser(admin, vendedor.id);
+  criados.splice(criados.indexOf(vendedor), 1);
+
+  const { data: transf } = await admin
+    .from("vehicle_transfers")
+    .select("status, from_user_id, vehicle_id")
+    .eq("id", transferenciaPrincipal.id)
+    .single();
+  expect(transf).toEqual({ status: "accepted", from_user_id: null, vehicle_id: null });
+
+  const { count: refuelsHerdados } = await admin
+    .from("refuels")
+    .select("id", { count: "exact", head: true })
+    .eq("vehicle_id", veiculoNovoDoComprador)
+    .eq("inherited_from_transfer_id", transferenciaPrincipal.id);
+  expect(refuelsHerdados).toBe(5);
+
+  const { count: manutencoesHerdadas } = await admin
+    .from("maintenances")
+    .select("id", { count: "exact", head: true })
+    .eq("vehicle_id", veiculoNovoDoComprador)
+    .eq("inherited_from_transfer_id", transferenciaPrincipal.id);
+  expect(manutencoesHerdadas).toBe(2);
+
+  // Os herdados seguem fora do limite: o comprador free tem 1 próprio (de 5).
+  const cliente = await signInAs(comprador);
+  const { error } = await cliente.from("refuels").insert({
+    user_id: comprador.id,
+    vehicle_id: veiculoNovoDoComprador,
+    odometer: 14000,
+    liters: 40,
+    total_cost: 240,
+    fuel_type: "gasoline",
+    date: "2026-04-01",
+  });
+  expect(error).toBeNull();
+});
