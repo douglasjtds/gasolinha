@@ -558,3 +558,31 @@ test("vendedor apaga a conta: as cópias do comprador continuam herdadas", async
   });
   expect(error).toBeNull();
 });
+
+// Depois de todos os que usam o veículo recebido.
+test("comprador apaga o veículo recebido: herdados saem junto no cascade", async () => {
+  const cliente = await signInAs(comprador);
+  const { error } = await cliente.from("vehicles").delete().eq("id", veiculoNovoDoComprador);
+  expect(error).toBeNull();
+
+  const { count: veiculo } = await admin
+    .from("vehicles")
+    .select("id", { count: "exact", head: true })
+    .eq("id", veiculoNovoDoComprador);
+  expect(veiculo).toBe(0);
+
+  for (const tabela of ["refuels", "maintenances"] as const) {
+    const { count } = await admin
+      .from(tabela)
+      .select("id", { count: "exact", head: true })
+      .eq("inherited_from_transfer_id", transferenciaPrincipal.id);
+    expect(count, tabela).toBe(0);
+  }
+
+  // O anexo semeado na manutenção herdada também sai.
+  const { count: anexos } = await admin
+    .from("maintenance_attachments")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", comprador.id);
+  expect(anexos).toBe(0);
+});

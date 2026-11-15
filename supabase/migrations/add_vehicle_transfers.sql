@@ -177,16 +177,27 @@ $$;
 -- ============================================================
 -- Proteção de herdados e de veículo vendido (refuels / maintenances)
 -- ============================================================
--- Vale só para JWT authenticated. Service role (o aceite, as rotas) e o
--- cascade do auth.admin.deleteUser (conexão do GoTrue, sem JWT) passam livres:
--- sem isso, apagar a conta do vendedor ou do comprador falharia aqui.
+-- Vale só para JWT de cliente (authenticated/anon). Service role (o aceite, as
+-- rotas) e o cascade do auth.admin.deleteUser (conexão do GoTrue, sem JWT)
+-- passam livres: sem isso, apagar a conta do vendedor ou do comprador falharia
+-- aqui.
+--
+-- DELETE cuja linha de veículo já não existe também passa: é o cascade do
+-- comprador apagando o veículo recebido (o veículo some antes das filhas). O
+-- veículo vendido do vendedor continua protegido, porque
+-- protect_vehicle_transfer_fields barra apagar o próprio veículo.
 CREATE OR REPLACE FUNCTION public.protect_transferred_records()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  jwt_role TEXT;
 BEGIN
-  IF auth.role() IS DISTINCT FROM 'authenticated' THEN
+  -- Mesmo critério de protect_profile_plan (§1): a regra vale para JWT de
+  -- cliente (authenticated/anon); qualquer outro contexto passa.
+  jwt_role := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+  IF jwt_role IS NULL OR jwt_role NOT IN ('authenticated', 'anon') THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
@@ -202,6 +213,12 @@ BEGIN
       RAISE EXCEPTION 'vehicle_sold_read_only' USING ERRCODE = 'P0001';
     END IF;
     RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'DELETE' AND NOT EXISTS (
+    SELECT 1 FROM public.vehicles WHERE id = OLD.vehicle_id
+  ) THEN
+    RETURN OLD;
   END IF;
 
   -- UPDATE / DELETE. No UPDATE, o veículo de destino também conta (mover a
@@ -256,8 +273,13 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  jwt_role TEXT;
 BEGIN
-  IF auth.role() IS DISTINCT FROM 'authenticated' THEN
+  -- Mesmo critério de protect_profile_plan (§1): a regra vale para JWT de
+  -- cliente (authenticated/anon); qualquer outro contexto passa.
+  jwt_role := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+  IF jwt_role IS NULL OR jwt_role NOT IN ('authenticated', 'anon') THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
@@ -309,8 +331,13 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = ''
 AS $$
+DECLARE
+  jwt_role TEXT;
 BEGIN
-  IF auth.role() IS DISTINCT FROM 'authenticated' THEN
+  -- Mesmo critério de protect_profile_plan (§1): a regra vale para JWT de
+  -- cliente (authenticated/anon); qualquer outro contexto passa.
+  jwt_role := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role';
+  IF jwt_role IS NULL OR jwt_role NOT IN ('authenticated', 'anon') THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
