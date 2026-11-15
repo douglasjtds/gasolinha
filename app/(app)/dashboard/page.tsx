@@ -24,6 +24,7 @@ import {
   getAvgConsumption,
   getAvgMonthlySpending,
 } from "@/lib/refuel-calculations";
+import { ownRecords } from "@/lib/vehicle-transfer";
 import { fuelLabel } from "@/lib/fuel-rules";
 import { AvgConsumption } from "@/components/avg-consumption";
 import { GnvNoticeBanner } from "@/components/gnv-notice-banner";
@@ -60,6 +61,7 @@ type Refuel = {
   km_per_liter: number | null;
   date: string;
   created_at: string;
+  inherited_from_transfer_id?: string | null;
 };
 
 type Vehicle = {
@@ -101,7 +103,7 @@ function getVehicleStats(refuels: Refuel[]) {
   const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
-    getAvgMonthlySpending(refuels);
+    getAvgMonthlySpending(ownRecords(refuels));
 
   return { lastRefuel, avgConsumption, avgMonthlySpending, monthsCount };
 }

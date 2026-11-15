@@ -228,7 +228,13 @@ test("vendedor vê o veículo antigo vendido e somente leitura, fora do dashboar
   await expect(page.getByText("Argo Terceiro")).toBeVisible();
   await expect(page.getByText("Argo Vendido")).toHaveCount(0);
 
-  await page.goto(`/vehicles/${veiculoVendido}`);
+  // A conta lista o vendido, com link para a cópia somente leitura.
+  await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "Vendidos" })).toBeVisible();
+  const linkVendido = page.getByRole("link", { name: /Argo Vendido/ });
+  await expect(linkVendido).toContainText(/Vendido em \d{2}\/\d{2}\/\d{4}/);
+  await linkVendido.click();
+  await expect(page).toHaveURL(new RegExp(`/vehicles/${veiculoVendido}`));
   await expect(page.getByText(/Vendido em \d{2}\/\d{2}\/\d{4}/)).toBeVisible();
   await expect(page.getByRole("link", { name: /Novo abastecimento/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Transferir veículo" })).toHaveCount(0);

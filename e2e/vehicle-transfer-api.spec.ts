@@ -224,6 +224,11 @@ test("código malformado ou inexistente", async () => {
   expect(malformado.status()).toBe(400);
   expect((await malformado.json()).error).toBe("invalid_code");
 
+  // "%25" chega decodificado como "%": 400, nunca 500.
+  const percent = await compradorApi.get("/api/transfers/%25");
+  expect(percent.status()).toBe(400);
+  expect((await percent.json()).error).toBe("invalid_code");
+
   const inexistente = await compradorApi.get("/api/transfers/ZZZZZZZZ");
   expect(inexistente.status()).toBe(404);
   expect((await inexistente.json()).error).toBe("transfer_not_found");

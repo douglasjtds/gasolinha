@@ -44,7 +44,8 @@ export async function readCode(
   params: Promise<{ code: string }>
 ): Promise<string | null> {
   const { code } = await params;
-  return normalizeTransferCode(decodeURIComponent(code));
+  // O Next já decodifica os params; decodificar de novo lança em "%" solto.
+  return normalizeTransferCode(code);
 }
 
 export async function findTransferByCode(

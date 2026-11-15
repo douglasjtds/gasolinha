@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Car, Loader2, TriangleAlert } from "lucide-react";
@@ -62,6 +62,7 @@ export default function TransferirPage() {
   const [loading, setLoading] = useState(code !== null);
   const [attempt, setAttempt] = useState(0);
   const [accepting, setAccepting] = useState(false);
+  const acceptingRef = useRef(false);
   const [limit, setLimit] = useState<LimitInfo | null>(null);
 
   useEffect(() => {
@@ -125,8 +126,10 @@ export default function TransferirPage() {
   }, []);
 
   async function handleAccept() {
-    if (!code || accepting) return;
+    if (!code || acceptingRef.current) return;
+    acceptingRef.current = true;
     setAccepting(true);
+    let succeeded = false;
     try {
       const res = await fetch(`/api/transfers/${code}/accept`, { method: "POST" });
       if (res.ok) {
@@ -134,6 +137,7 @@ export default function TransferirPage() {
         if ((data.attachmentWarnings ?? 0) > 0) {
           toast.warning("Algumas notas não puderam ser copiadas.");
         }
+        succeeded = true;
         router.push(`/vehicles/${data.vehicleId}`);
         return;
       }
@@ -162,7 +166,11 @@ export default function TransferirPage() {
     } catch {
       toast.error("Não foi possível aceitar o veículo. Verifique sua conexão.");
     } finally {
-      setAccepting(false);
+      // No sucesso fica travado até a navegação terminar.
+      if (!succeeded) {
+        acceptingRef.current = false;
+        setAccepting(false);
+      }
     }
   }
 
