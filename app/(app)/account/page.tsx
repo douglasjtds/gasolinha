@@ -105,6 +105,8 @@ export default function AccountPage() {
             .select("id, model, nickname, refuels(count)")
             .eq("user_id", user.id)
             .eq("is_active", true)
+            // Herdados de transferência não contam no limite do plano.
+            .is("refuels.inherited_from_transfer_id", null)
             .order("created_at", { ascending: true }),
           supabase
             .from("subscriptions")

@@ -80,7 +80,8 @@ export default function NewMaintenancePage() {
             supabase
               .from("maintenances")
               .select("*", { count: "exact", head: true })
-              .eq("vehicle_id", vehicleId),
+              .eq("vehicle_id", vehicleId)
+              .is("inherited_from_transfer_id", null),
             supabase
               .from("profiles")
               .select("plan, plan_expires_at")
@@ -163,6 +164,7 @@ export default function NewMaintenancePage() {
           .from("maintenances")
           .select("*", { count: "exact", head: true })
           .eq("vehicle_id", vehicleId)
+          .is("inherited_from_transfer_id", null)
       );
     } catch {
       // Queda de rede no envio: fica na tela, com tudo o que foi digitado.

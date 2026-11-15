@@ -18,6 +18,8 @@ type MaintenanceRemindersListProps = {
   entries: ReminderEntry[];
   onEdit: (entry: ReminderEntry) => void;
   onOpenMaintenance: (maintenance: Maintenance) => void;
+  /** Veículo vendido: a meta não pode mudar, o toque abre a manutenção. */
+  readOnly?: boolean;
 };
 
 const STATUS_TONE: Record<MaintenanceAlertStatus, string> = {
@@ -45,6 +47,7 @@ export function MaintenanceRemindersList({
   entries,
   onEdit,
   onOpenMaintenance,
+  readOnly = false,
 }: MaintenanceRemindersListProps) {
   if (entries.length === 0) return null;
 
@@ -71,7 +74,9 @@ export function MaintenanceRemindersList({
               <li key={entryKey(entry)}>
                 <button
                   type="button"
-                  onClick={() => onEdit(entry)}
+                  onClick={() =>
+                    readOnly ? onOpenMaintenance(entry.maintenance) : onEdit(entry)
+                  }
                   className="flex min-h-11 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/40 active:bg-accent/60"
                 >
                   <div className="rounded-lg bg-muted p-2 shrink-0">
@@ -111,7 +116,7 @@ export function MaintenanceRemindersList({
         </div>
       )}
 
-      {active.length > 0 && (
+      {active.length > 0 && !readOnly && (
         <p className="mt-2 text-[11px] text-muted-foreground">
           Toque em um lembrete para ajustar a meta.
         </p>

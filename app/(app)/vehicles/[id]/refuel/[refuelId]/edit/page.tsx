@@ -15,6 +15,7 @@ import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
 import { LoadErrorState } from "@/components/load-error";
+import { isInherited } from "@/lib/vehicle-transfer";
 import {
   SUBMIT_OFFLINE_MESSAGE,
   dataOrThrow,
@@ -46,6 +47,7 @@ type Neighbor = {
   odometer: number;
   liters: number;
   total_cost: number;
+  inherited_from_transfer_id?: string | null;
 };
 
 // O RadioGroup tem no máximo 4 opções; classe dinâmica (`grid-cols-${n}`)
@@ -171,7 +173,7 @@ export default function EditRefuelPage() {
             .limit(1),
           supabase
             .from("refuels")
-            .select("id, odometer, liters, total_cost")
+            .select("id, odometer, liters, total_cost, inherited_from_transfer_id")
             .eq("vehicle_id", vehicleId)
             .eq("user_id", user.id)
             .gt("odometer", refuel.odometer)
@@ -332,7 +334,8 @@ export default function EditRefuelPage() {
     }
 
     // If odometer or liters changed and there's a next refuel, recalculate it
-    if (nextRefuel) {
+    // Vizinho herdado é só leitura no banco (inherited_read_only): fica como veio.
+    if (nextRefuel && !isInherited(nextRefuel)) {
       const odometerChanged = odoVal !== originalRefuel?.odometer;
       if (odometerChanged) {
         const nextDerived = calculateDerivedFields(

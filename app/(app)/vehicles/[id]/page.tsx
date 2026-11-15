@@ -76,9 +76,14 @@ import {
   Wrench,
   Store,
   Paperclip,
+  ArrowRightLeft,
+  Lock,
 } from "lucide-react";
 import { MaintenanceAttachmentsView } from "@/components/maintenance-attachments-view";
 import { removeAttachmentFiles } from "@/lib/maintenance-attachments";
+import { Badge } from "@/components/ui/badge";
+import { VehicleTransferDialog } from "@/components/vehicle-transfer-dialog";
+import { isInherited, ownRecords } from "@/lib/vehicle-transfer";
 
 type Refuel = {
   id: string;
@@ -91,6 +96,7 @@ type Refuel = {
   km_driven: number | null;
   notes: string | null;
   date: string;
+  inherited_from_transfer_id?: string | null;
 };
 
 type Vehicle = {
@@ -103,7 +109,37 @@ type Vehicle = {
   type: "car" | "motorcycle" | "truck";
   fuel_types: string[];
   is_active: boolean;
+  sold_at?: string | null;
+  transferred_from_vehicle_id?: string | null;
 };
+
+// Herdado com "Valores" desmarcado chega com custo 0: não é R$ 0,00.
+function costLabel(row: {
+  total_cost: number;
+  inherited_from_transfer_id?: string | null;
+}): string {
+  return isInherited(row) && Number(row.total_cost) === 0
+    ? "Valor não informado"
+    : formatBRL(row.total_cost);
+}
+
+function InheritedBadge() {
+  return (
+    <Badge variant="outline" className="text-[10px] text-muted-foreground">
+      Dono anterior
+    </Badge>
+  );
+}
+
+// dd/mm/aaaa no fuso de Brasília (sold_at é timestamptz).
+function formatSoldAt(iso: string): string {
+  return new Date(iso).toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    timeZone: "America/Sao_Paulo",
+  });
+}
 
 const vehicleTypeIcon: Record<string, typeof Car> = {
   car: Car,
@@ -146,6 +182,7 @@ export default function VehicleDetailPage() {
     useState<MaintenanceAlert | null>(null);
   const [deleteVehicleOpen, setDeleteVehicleOpen] = useState(false);
   const [deletingVehicle, setDeletingVehicle] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [refuelLimit, setRefuelLimit] = useState(5);
   const [maintenanceLimit, setMaintenanceLimit] = useState(0);
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
@@ -198,7 +235,7 @@ export default function VehicleDetailPage() {
             .select("*")
             .eq("id", vehicleId)
             .eq("user_id", user.id)
-            .eq("is_active", true)
+            .or("is_active.eq.true,sold_at.not.is.null")
             .single(),
           supabase
             .from("refuels")
@@ -325,7 +362,13 @@ export default function VehicleDetailPage() {
 
     // Recalculate neighbor if needed
     const deletedIndex = refuels.findIndex((r) => r.id === deleteTarget.id);
-    const recalc = getRecalculationAfterDelete(refuels, deletedIndex);
+    const candidate = getRecalculationAfterDelete(refuels, deletedIndex);
+    // Linha herdada é só leitura no banco (inherited_read_only): o km/L dela
+    // fica como veio do dono anterior, e a exclusão não falha por isso.
+    const neighbor = candidate
+      ? refuels.find((r) => r.id === candidate.refuelId)
+      : undefined;
+    const recalc = neighbor && isInherited(neighbor) ? null : candidate;
 
     if (recalc) {
       await supabase
@@ -512,10 +555,17 @@ export default function VehicleDetailPage() {
 
   const Icon = vehicleTypeIcon[vehicle.type] || Car;
 
+  const isSold = vehicle.sold_at != null;
+  const ownRefuels = ownRecords(refuels);
+  const ownMaintenances = ownRecords(maintenances);
+  const refuelReadOnly = (r: Refuel) => isSold || isInherited(r);
+  const maintenanceReadOnly = (m: Maintenance) => isSold || isInherited(m);
+
+  // Consumo usa todo o histórico (inclui o do dono anterior); gasto, só o próprio.
   const avgConsumption = getAvgConsumption(refuels);
 
   const { value: avgMonthlySpending, monthsCount } =
-    getAvgMonthlySpending(refuels);
+    getAvgMonthlySpending(ownRefuels);
 
   const totalKm =
     refuels.length >= 2
@@ -554,7 +604,20 @@ export default function VehicleDetailPage() {
               </p>
             </div>
           </div>
+          {!isSold && (
           <div className="flex items-center gap-1 shrink-0">
+            {vehicle.is_active && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Transferir veículo"
+                title="Transferir veículo"
+                onClick={() => setTransferOpen(true)}
+                className="text-muted-foreground hover:text-secondary"
+              >
+                <ArrowRightLeft className="size-4" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
@@ -574,8 +637,28 @@ export default function VehicleDetailPage() {
               <Trash2 className="size-4" />
             </Button>
           </div>
+          )}
         </div>
+        {isSold && vehicle.sold_at && (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground"
+          >
+            <Lock className="size-4 shrink-0" />
+            <span className="tabular-nums">
+              Vendido em {formatSoldAt(vehicle.sold_at)} — somente leitura
+            </span>
+          </div>
+        )}
       </div>
+
+      {!isSold && (
+        <VehicleTransferDialog
+          vehicleId={vehicleId}
+          open={transferOpen}
+          onOpenChange={setTransferOpen}
+        />
+      )}
 
       {/* Stats */}
       {refuels.length > 0 && (
@@ -622,7 +705,9 @@ export default function VehicleDetailPage() {
       )}
 
       {/* Maintenance alert card */}
-      <MaintenanceAlertCard alerts={pendingAlerts} onSelect={setDoneTarget} />
+      {!isSold && (
+        <MaintenanceAlertCard alerts={pendingAlerts} onSelect={setDoneTarget} />
+      )}
       <MaintenanceDoneDialog
         alert={doneTarget}
         vehicleId={vehicleId}
@@ -683,25 +768,26 @@ export default function VehicleDetailPage() {
       {activeTab === "refuels" && (
         <>
           {/* Usage counter + Refuel CTA */}
+          {!isSold && (
           <div className="mb-6 space-y-3">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
               <span>Registros usados</span>
               <span className="tabular-nums font-medium">
                 {isUnlimited(refuelLimit)
-                  ? `${refuels.length} registros`
-                  : `${refuels.length} de ${refuelLimit}`}
+                  ? `${ownRefuels.length} registros`
+                  : `${ownRefuels.length} de ${refuelLimit}`}
               </span>
             </div>
             {!isUnlimited(refuelLimit) && (
               <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    refuels.length >= refuelLimit
+                    ownRefuels.length >= refuelLimit
                       ? "bg-destructive"
                       : "bg-secondary"
                   }`}
                   style={{
-                    width: `${Math.min((refuels.length / refuelLimit) * 100, 100)}%`,
+                    width: `${Math.min((ownRefuels.length / refuelLimit) * 100, 100)}%`,
                   }}
                 />
               </div>
@@ -715,6 +801,7 @@ export default function VehicleDetailPage() {
               Novo abastecimento
             </Button>
           </div>
+          )}
 
           {/* Refuel History */}
           <div>
@@ -770,7 +857,9 @@ export default function VehicleDetailPage() {
             ) : (
               <>
                 <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
-                  Toque para ver detalhes · arraste ← para editar
+                  {isSold
+                    ? "Toque para ver detalhes"
+                    : "Toque para ver detalhes · arraste ← para editar"}
                 </p>
                 <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
                   Clique em um item para ver os detalhes
@@ -790,7 +879,9 @@ export default function VehicleDetailPage() {
                 }
                 onSwipeRight={() => setDetailTarget(refuel)}
                 disabled={selecting}
+                actionsWidth={refuelReadOnly(refuel) ? 0 : undefined}
                 actions={
+                  refuelReadOnly(refuel) ? null : (
                   <>
                     <Link
                       href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
@@ -807,6 +898,7 @@ export default function VehicleDetailPage() {
                       <span className="text-[10px] font-medium">Excluir</span>
                     </button>
                   </>
+                  )
                 }
               >
                 <Card
@@ -843,10 +935,11 @@ export default function VehicleDetailPage() {
                               {fuelUnit(refuel.fuel_type)}
                             </p>
                             <span className="text-muted-foreground">·</span>
-                            <p className="text-sm text-muted-foreground tabular-nums">
-                              {formatBRL(refuel.total_cost)}
+                            <p className="text-sm text-muted-foreground tabular-nums truncate">
+                              {costLabel(refuel)}
                             </p>
                           </div>
+                          {isInherited(refuel) && <InheritedBadge />}
                           <p className="text-xs text-muted-foreground">
                             {formatDateBR(refuel.date)} ·{" "}
                             {fuelLabel(refuel.fuel_type)}
@@ -866,6 +959,7 @@ export default function VehicleDetailPage() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         {/* Desktop hover actions */}
+                        {!refuelReadOnly(refuel) && (
                         <div className={`${selecting ? "hidden" : "hidden sm:flex"} items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity`}>
                           <Link
                             href={`/vehicles/${vehicleId}/refuel/${refuel.id}/edit`}
@@ -881,6 +975,7 @@ export default function VehicleDetailPage() {
                             <Trash2 className="size-3.5" />
                           </button>
                         </div>
+                        )}
                         <div className="text-right">
                           {refuel.km_per_liter !== null ? (
                             <>
@@ -934,6 +1029,7 @@ export default function VehicleDetailPage() {
       {activeTab === "maintenance" && (
         <>
           {/* Usage counter + Maintenance CTA */}
+          {!isSold && (
           <div className="mb-6 space-y-3">
             {maintenanceLimit > 0 ? (
               <>
@@ -941,20 +1037,20 @@ export default function VehicleDetailPage() {
                   <span>Registros usados</span>
                   <span className="tabular-nums font-medium">
                     {isUnlimited(maintenanceLimit)
-                      ? `${maintenances.length} registros`
-                      : `${maintenances.length} de ${maintenanceLimit}`}
+                      ? `${ownMaintenances.length} registros`
+                      : `${ownMaintenances.length} de ${maintenanceLimit}`}
                   </span>
                 </div>
                 {!isUnlimited(maintenanceLimit) && (
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        maintenances.length >= maintenanceLimit
+                        ownMaintenances.length >= maintenanceLimit
                           ? "bg-destructive"
                           : "bg-primary"
                       }`}
                       style={{
-                        width: `${Math.min((maintenances.length / maintenanceLimit) * 100, 100)}%`,
+                        width: `${Math.min((ownMaintenances.length / maintenanceLimit) * 100, 100)}%`,
                       }}
                     />
                   </div>
@@ -974,12 +1070,16 @@ export default function VehicleDetailPage() {
               Nova manutenção
             </Button>
           </div>
+          )}
 
+          {/* Lembretes e histórico aparecem em qualquer plano: o Grátis (limite
+              0) também vê as manutenções herdadas de uma transferência. */}
           {/* Reminders: todos, não só os que estão vencendo */}
           <MaintenanceRemindersList
             entries={reminderEntries}
             onEdit={setEditReminderTarget}
             onOpenMaintenance={setDetailMaintenanceTarget}
+            readOnly={isSold}
           />
           <MaintenanceReminderEditDialog
             reminder={editReminderTarget}
@@ -1018,7 +1118,9 @@ export default function VehicleDetailPage() {
             ) : (
               <div className="space-y-2">
                 <p className="text-[11px] text-muted-foreground mb-2 sm:hidden">
-                  Toque para ver detalhes · arraste ← para editar
+                  {isSold
+                    ? "Toque para ver detalhes"
+                    : "Toque para ver detalhes · arraste ← para editar"}
                 </p>
                 <p className="hidden sm:block text-[11px] text-muted-foreground mb-2">
                   Clique em um item para ver os detalhes
@@ -1045,7 +1147,11 @@ export default function VehicleDetailPage() {
                         )
                       }
                       onSwipeRight={() => setDetailMaintenanceTarget(maintenance)}
+                      actionsWidth={
+                        maintenanceReadOnly(maintenance) ? 0 : undefined
+                      }
                       actions={
+                        maintenanceReadOnly(maintenance) ? null : (
                         <>
                           <Link
                             href={`/vehicles/${vehicleId}/maintenance/${maintenance.id}/edit`}
@@ -1062,6 +1168,7 @@ export default function VehicleDetailPage() {
                             <span className="text-[10px] font-medium">Excluir</span>
                           </button>
                         </>
+                        )
                       }
                     >
                       <Card
@@ -1087,6 +1194,7 @@ export default function VehicleDetailPage() {
                                       aria-label="Com anexo"
                                     />
                                   )}
+                                  {isInherited(maintenance) && <InheritedBadge />}
                                 </p>
                                 <p className="text-xs text-muted-foreground truncate">
                                   {formatDateBR(maintenance.date)} ·{" "}
@@ -1100,6 +1208,7 @@ export default function VehicleDetailPage() {
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
+                              {!maintenanceReadOnly(maintenance) && (
                               <div className="hidden sm:flex items-center gap-1 opacity-0 group-hover/row:opacity-100 transition-opacity">
                                 <Link
                                   href={`/vehicles/${vehicleId}/maintenance/${maintenance.id}/edit`}
@@ -1118,9 +1227,17 @@ export default function VehicleDetailPage() {
                                   <Trash2 className="size-3.5" />
                                 </button>
                               </div>
+                              )}
                               <div className="text-right">
-                                <p className="text-sm font-semibold tabular-nums">
-                                  {formatBRL(maintenance.total_cost)}
+                                <p
+                                  className={`tabular-nums ${
+                                    isInherited(maintenance) &&
+                                    Number(maintenance.total_cost) === 0
+                                      ? "text-xs text-muted-foreground"
+                                      : "text-sm font-semibold"
+                                  }`}
+                                >
+                                  {costLabel(maintenance)}
                                 </p>
                               </div>
                               <ChevronRight className="size-4 text-muted-foreground/40 -mr-1" />
@@ -1242,6 +1359,7 @@ export default function VehicleDetailPage() {
               {detailTarget ? formatDateBR(detailTarget.date) : ""}{" "}
               {detailTarget ? `· ${fuelLabel(detailTarget.fuel_type)}` : ""}
             </DialogDescription>
+            {detailTarget && isInherited(detailTarget) && <InheritedBadge />}
           </DialogHeader>
 
           {detailTarget && (
@@ -1266,7 +1384,7 @@ export default function VehicleDetailPage() {
               <div>
                 <p className="text-xs text-muted-foreground">Valor total</p>
                 <p className="font-medium tabular-nums">
-                  {formatBRL(detailTarget.total_cost)}
+                  {costLabel(detailTarget)}
                 </p>
               </div>
 
@@ -1275,7 +1393,8 @@ export default function VehicleDetailPage() {
                   {isGasFuel(detailTarget.fuel_type) ? "Preço por m³" : "Preço por litro"}
                 </p>
                 <p className="font-medium tabular-nums">
-                  {detailTarget.price_per_liter !== null
+                  {detailTarget.price_per_liter !== null &&
+                  !(isInherited(detailTarget) && Number(detailTarget.total_cost) === 0)
                     ? formatBRL(detailTarget.price_per_liter)
                     : "—"}
                 </p>
@@ -1308,6 +1427,7 @@ export default function VehicleDetailPage() {
             </div>
           )}
 
+          {detailTarget && !refuelReadOnly(detailTarget) && (
           <DialogFooter className="flex-row gap-2 sm:flex-row">
             <Button
               variant="outline"
@@ -1337,6 +1457,7 @@ export default function VehicleDetailPage() {
               Excluir
             </Button>
           </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -1403,6 +1524,9 @@ export default function VehicleDetailPage() {
                 ? formatDateBR(detailMaintenanceTarget.date)
                 : ""}
             </DialogDescription>
+            {detailMaintenanceTarget && isInherited(detailMaintenanceTarget) && (
+              <InheritedBadge />
+            )}
           </DialogHeader>
 
           {detailMaintenanceTarget && (
@@ -1417,7 +1541,7 @@ export default function VehicleDetailPage() {
               <div>
                 <p className="text-xs text-muted-foreground">Valor</p>
                 <p className="font-medium tabular-nums">
-                  {formatBRL(detailMaintenanceTarget.total_cost)}
+                  {costLabel(detailMaintenanceTarget)}
                 </p>
               </div>
 
@@ -1464,6 +1588,8 @@ export default function VehicleDetailPage() {
             </div>
           )}
 
+          {detailMaintenanceTarget &&
+            !maintenanceReadOnly(detailMaintenanceTarget) && (
           <DialogFooter className="flex-row gap-2 sm:flex-row">
             <Button
               variant="outline"
@@ -1495,6 +1621,7 @@ export default function VehicleDetailPage() {
               Excluir
             </Button>
           </DialogFooter>
+          )}
         </DialogContent>
       </Dialog>
     </div>
