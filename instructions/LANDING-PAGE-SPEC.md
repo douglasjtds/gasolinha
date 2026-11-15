@@ -21,6 +21,8 @@
 
 **Nota:** Sem seção de Logos/Social Proof no lançamento (produto novo, sem clientes ainda). Sem seção de Testimonials (mesma razão). Adicionar ambas quando houver base de usuários.
 
+**Nota (manutenção):** A seção de manutenção (`components/landing/maintenance.tsx`) fica após Solution e não consta no índice acima. Um dos bullets é "Vendeu o carro? O histórico vai junto" (transferência de veículo).
+
 ---
 
 ## 1. HEADER/NAV
