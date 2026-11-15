@@ -15,7 +15,11 @@ export function safeNextPath(
     const base = "http://internal.invalid";
     const url = new URL(raw, base);
     if (url.origin !== base) return fallback;
-    return url.pathname + url.search + url.hash;
+    const out = url.pathname + url.search + url.hash;
+    // A normalização de "." e ".." pode produzir "//host": valida o resultado.
+    if (!out.startsWith("/") || out.startsWith("//") || out.startsWith("/\\"))
+      return fallback;
+    return out;
   } catch {
     return fallback;
   }

@@ -28,3 +28,9 @@ test("mantém caminho interno legítimo", () => {
   assert.equal(safeNextPath("/%2F%2Fevil.com"), "/%2F%2Fevil.com");
   assert.equal(safeNextPath("/transferir/ABCDEFGH?x=1"), "/transferir/ABCDEFGH?x=1");
 });
+
+test("valida o caminho já normalizado", () => {
+  assert.equal(safeNextPath("/.//evil.com"), "/dashboard");
+  assert.equal(safeNextPath("/..//evil.com"), "/dashboard");
+  assert.equal(safeNextPath("/a/../b"), "/b");
+});
