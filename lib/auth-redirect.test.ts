@@ -19,5 +19,12 @@ test("rejeita destinos externos ou malformados", () => {
   assert.equal(safeNextPath("https://evil.com"), "/dashboard");
   assert.equal(safeNextPath("/\\evil.com"), "/dashboard");
   assert.equal(safeNextPath("transferir"), "/dashboard");
-  assert.equal(safeNextPath("/a://b"), "/dashboard");
+  assert.equal(safeNextPath("/\t/evil.com"), "/dashboard");
+  assert.equal(safeNextPath("/\n/evil.com"), "/dashboard");
+  assert.equal(safeNextPath("/\r/evil.com"), "/dashboard");
+});
+
+test("mantém caminho interno legítimo", () => {
+  assert.equal(safeNextPath("/%2F%2Fevil.com"), "/%2F%2Fevil.com");
+  assert.equal(safeNextPath("/transferir/ABCDEFGH?x=1"), "/transferir/ABCDEFGH?x=1");
 });
