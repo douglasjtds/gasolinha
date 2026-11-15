@@ -102,6 +102,10 @@ setup("cria e semeia os usuários de teste", async ({ browser, baseURL }) => {
   });
   users.anexos.vehicleId = await seedVehicle(admin, users.anexos.id);
 
+  // free, 1 veículo, 0 abastecimentos — leitura offline. Dedicado porque o
+  // spec apaga os abastecimentos a cada teste.
+  users.offline = await createTestUser(admin, "offline");
+  users.offline.vehicleId = await seedVehicle(admin, users.offline.id);
   // Tutorial de primeiro uso (onboarding-tutorial.spec.ts). A marca de
   // dispensado vive no localStorage do contexto, novo a cada teste, então os
   // três podem ser reaproveitados entre testes do mesmo spec.

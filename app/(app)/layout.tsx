@@ -7,9 +7,22 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { OfflineIndicator } from "@/components/offline-indicator";
-import { clearCache } from "@/lib/offline-cache";
+import { OutboxSync } from "@/components/outbox-sync";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { clearCache, readCache, writeCache } from "@/lib/offline-cache";
+import { clearOfflinePages } from "@/lib/offline-routes";
 import { PLANS, getEffectivePlan, type Plan } from "@/lib/plans";
-import { dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import { LAST_USER_KEY, dataOrThrow, getCurrentUser } from "@/lib/supabase-result";
+import { listPending } from "@/lib/refuel-outbox";
+import { logoutUnsentMessage } from "@/lib/refuel-messages";
+import { planCacheKey } from "@/lib/offline-snapshot";
 import { User, LogOut, ChevronDown, PlayCircle } from "lucide-react";
 import { OnboardingTutorial } from "@/components/onboarding-tutorial";
 import { getVisibleClips } from "@/lib/tutorial";
@@ -26,6 +39,9 @@ export default function AppLayout({
     null
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  // Quantos abastecimentos da fila ainda não subiram; > 0 abre a confirmação.
+  const [unsentOnLogout, setUnsentOnLogout] = useState(0);
+  const [loggingOut, setLoggingOut] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -44,6 +60,11 @@ export default function AppLayout({
           .eq("id", user.id)
           .single();
         const data = dataOrThrow(res);
+        // Valores crus: o vencimento é reavaliado offline.
+        writeCache(planCacheKey(user.id), {
+          plan: data.plan,
+          plan_expires_at: data.plan_expires_at,
+        });
         setPlan(getEffectivePlan(data.plan, data.plan_expires_at));
         setAvatar({
           src: getAvatarUrl(supabase, data.avatar_path, user),
@@ -83,10 +104,30 @@ export default function AppLayout({
   // cliente Supabase a partir dos cookies já limpos, e de quebra descarta todo
   // o estado da sessão anterior.
   const handleLogout = async () => {
+    setLoggingOut(true);
     const supabase = createClient();
     clearCache("gasolinha:cache:");
+    // O HTML das páginas guardado pelo SW foi renderizado com esta sessão.
+    clearOfflinePages();
+    // A fila de abastecimentos NÃO é limpa: apagá-la perderia, em silêncio, o que
+    // o usuário digitou offline. Fica no aparelho, isolada por user_id, e é
+    // enviada quando a mesma conta entrar de novo.
     await supabase.auth.signOut();
     window.location.assign("/");
+  };
+
+  // Sair com itens na fila (pendentes ou não sincronizados) pede confirmação:
+  // eles não se perdem, mas só sobem quando esta conta entrar de novo neste
+  // aparelho — e o usuário precisa saber disso antes de sair.
+  const requestLogout = async () => {
+    const userId = readCache<string>(LAST_USER_KEY)?.data;
+    // Falha ao ler a fila não pode impedir o logout.
+    const unsent = userId ? await listPending(userId).catch(() => []) : [];
+    if (unsent.length > 0) {
+      setUnsentOnLogout(unsent.length);
+      return;
+    }
+    handleLogout();
   };
 
   return (
@@ -178,7 +219,7 @@ export default function AppLayout({
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      handleLogout();
+                      requestLogout();
                     }}
                     className="w-full flex items-center gap-2 px-3 py-2 text-sm hover:bg-muted transition-colors text-left"
                   role="menuitem"
@@ -194,6 +235,40 @@ export default function AppLayout({
       </header>
 
       <OfflineIndicator />
+      <OutboxSync />
+
+      <Dialog
+        open={unsentOnLogout > 0}
+        onOpenChange={(open) => {
+          if (!open && !loggingOut) setUnsentOnLogout(0);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Sair com abastecimentos não enviados?</DialogTitle>
+            <DialogDescription>
+              {logoutUnsentMessage(unsentOnLogout)}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="destructive"
+              onClick={handleLogout}
+              disabled={loggingOut}
+              className="active:scale-[0.98] transition-all"
+            >
+              {loggingOut ? "Saindo..." : "Sair mesmo assim"}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => setUnsentOnLogout(0)}
+              disabled={loggingOut}
+            >
+              Cancelar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <OnboardingTutorial
         open={tutorialOpen}
