@@ -1,4 +1,11 @@
-import { Wrench, Bell, Droplet, Circle, CheckCircle2 } from "lucide-react";
+import {
+  Wrench,
+  Bell,
+  Droplet,
+  Circle,
+  CheckCircle2,
+  ArrowRightLeft,
+} from "lucide-react";
 
 const bullets = [
   {
@@ -17,6 +24,12 @@ const bullets = [
     title: "Memória completa",
     description:
       "Útil na revenda, na revisão, ou quando precisar explicar o histórico na oficina.",
+  },
+  {
+    icon: ArrowRightLeft,
+    title: "Vendeu o carro? O histórico vai junto",
+    description:
+      "Transfira o veículo para o comprador com todas as manutenções e notas fiscais. Quem compra sabe o que já foi feito; quem vende mostra que cuidou.",
   },
 ];
 

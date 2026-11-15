@@ -242,6 +242,7 @@
 6. Posso usar para mais de um veículo?
 7. O que acontece quando atinjo o limite do plano grátis?
 8. Meus dados estão seguros?
+9. Se eu vender meu carro, o histórico se perde?
 
 **Layout:**
 - Accordion centralizado, largura máxima ~720px

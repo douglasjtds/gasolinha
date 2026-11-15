@@ -22,6 +22,11 @@ const faqs = [
       "Você também registra manutenções: troca de óleo, troca de pneus e revisão geral. Para cada uma, informa data, km, custo e onde foi feita — e ainda pode anotar a próxima troca para o Gasolinha te lembrar. Registro de manutenções está disponível nos planos Básico e Pro.",
   },
   {
+    question: "Se eu vender meu carro, o histórico se perde?",
+    answer:
+      "Não. Se o comprador também usa o Gasolinha, você transfere o veículo com o histórico — e escolhe o que vai junto: valores, observações e notas fiscais são opcionais. Você continua com a sua cópia, marcada como vendido.",
+  },
+  {
     question: "Preciso baixar na App Store ou Google Play?",
     answer:
       "Não. O Gasolinha é um PWA (Progressive Web App) — funciona direto do navegador. Mas você pode instalar no celular como se fosse um app nativo, sem ocupar espaço.",
