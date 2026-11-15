@@ -75,7 +75,7 @@ test.describe("rede instável — usuário free com veículo", () => {
     ).toHaveCount(0);
   });
 
-  test("queda de rede no envio mantém o formulário preenchido", async ({
+  test("queda de rede no envio salva offline em vez de perder o abastecimento", async ({
     page,
   }) => {
     const { comVeiculo } = loadUsers();
@@ -89,20 +89,38 @@ test.describe("rede instável — usuário free com veículo", () => {
     await page.locator("#liters").fill("42,5");
     await page.getByTestId("refuel-fuel-gasoline").click();
 
-    // A rede cai entre preencher e enviar.
+    // A rede cai entre preencher e enviar. A página carregou online, então o
+    // abastecimento vai para a fila local (a tela do veículo, sem cache neste
+    // contexto novo, mostra o erro de carga — não é o que se testa aqui).
     await page.route("**/auth/v1/user**", (route) => route.abort("failed"));
     await page.route("**/rest/v1/**", (route) => route.abort("failed"));
 
     await submit.click();
 
     await expect(
-      page.getByText("Sem conexão. Seus dados continuam aqui — tente enviar de novo.")
+      page.getByText("Salvo offline — será enviado quando houver internet")
     ).toBeVisible();
-    await expect(page).toHaveURL(/\/refuel\/new$/);
-    await expect(page.locator("#odometer")).toHaveValue("12345");
-    await expect(page.locator("#total-cost")).toHaveValue("250,00");
-    await expect(page.locator("#liters")).toHaveValue("42,5");
-    await expect(submit).toBeEnabled();
+    await expect(page).toHaveURL(
+      new RegExp(`/vehicles/${comVeiculo.vehicleId}$`)
+    );
+
+    // O toast não basta: o item tem de estar de fato na fila local.
+    const fila = await page.evaluate(
+      () =>
+        new Promise<{ odometer: number; status: string }[]>((resolve, reject) => {
+          const open = indexedDB.open("gasolinha");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const req = open
+              .result.transaction("refuel_outbox")
+              .objectStore("refuel_outbox")
+              .getAll();
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          };
+        })
+    );
+    expect(fila.map((i) => [Number(i.odometer), i.status])).toEqual([[12345, "pending"]]);
   });
 });
 

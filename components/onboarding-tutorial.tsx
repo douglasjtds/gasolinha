@@ -19,7 +19,8 @@ import {
 import { cn } from "@/lib/utils";
 
 /**
- * Carrossel do tutorial de primeiro uso, num painel que sobe de baixo.
+ * Carrossel do tutorial de primeiro uso, num cartão centralizado que ocupa
+ * quase a tela toda — a margem deixa o fundo aparecer, sinal de que fecha.
  *
  * Qualquer fechamento passa por `onClose` — botões, toque no fundo, Esc e o
  * "Conhecer os planos" —, porque todos contam como dispensar (quem decide o
@@ -46,9 +47,8 @@ export function OnboardingTutorial({
       <DialogContent
         showCloseButton={false}
         className={cn(
-          "top-auto bottom-0 left-0 max-w-none translate-x-0 translate-y-0 gap-3 rounded-t-2xl rounded-b-none p-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
-          "sm:left-1/2 sm:max-w-md sm:-translate-x-1/2",
-          "data-open:slide-in-from-bottom-10 data-closed:slide-out-to-bottom-10"
+          "flex h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-w-[calc(100%-1.5rem)] flex-col gap-3 rounded-2xl",
+          "sm:h-[min(90dvh,52rem)] sm:max-w-md"
         )}
       >
         {/* Montado só com o painel aberto: cada abertura começa no 1º clipe. */}
@@ -101,12 +101,12 @@ function TutorialCarousel({
         </p>
       )}
 
-      <div className="relative">
+      <div className="relative min-h-0 flex-1">
         <TutorialVideo
           key={`${clip.id}-${index}`}
           media={TUTORIAL_MEDIA[clip.id]}
           autoPlay
-          className="h-[38dvh] w-full"
+          className="size-full"
         />
         {/* No Grátis a manutenção toca como os outros clipes, mas o selo deixa
             claro que a função é dos planos pagos. */}

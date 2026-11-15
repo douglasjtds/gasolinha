@@ -14,13 +14,29 @@ import { UpsellScreen } from "@/components/upsell-screen";
 import { LoadErrorState } from "@/components/load-error";
 import { PLANS, isUnlimited, nextPlan, getEffectivePlan, type Plan } from "@/lib/plans";
 import {
+  LoadError,
   SUBMIT_OFFLINE_MESSAGE,
   countOrThrow,
   dataOrThrow,
   isNetworkFailure,
   maybeOrThrow,
-  getCurrentUser,
+  getCurrentUserOrOffline,
 } from "@/lib/supabase-result";
+import { readCachedPlan, readVehicleSnapshot } from "@/lib/offline-snapshot";
+import { addPending, listPending } from "@/lib/refuel-outbox";
+import { syncOutbox } from "@/lib/refuel-sync-runner";
+import {
+  OFFLINE_SAVED_MESSAGE,
+  SYNC_OK_TOAST_ID,
+  SYNC_REJECTED_TOAST_ID,
+  markOfflineSavedToast,
+  rejectedMessage,
+} from "@/lib/refuel-messages";
+import {
+  latestKnownOdometer,
+  offlineLimitReached,
+  type PendingRefuel,
+} from "@/lib/refuel-sync";
 import { getBrasiliaToday } from "@/lib/date";
 import { formatBRL } from "@/lib/currency";
 import { fuelLabel, fuelUnit, isGasFuel } from "@/lib/fuel-rules";
@@ -48,6 +64,11 @@ const FUEL_GRID_COLS: Record<number, string> = {
 type OdometerMode = "total" | "partial";
 const ODOMETER_MODE_KEY = "gasolinha:odometer-input-mode";
 const SWIPE_THRESHOLD_PX = 50;
+// Teto da contagem e do insert no envio. Sinal fraco deixa a requisição
+// pendurada; o abort volta como { status: 0 } (isNetworkFailure) e o item vai
+// para a fila com o MESMO id — se o insert chegou ao servidor mesmo assim, o
+// sync o deduplica (23505).
+const SUBMIT_QUERY_TIMEOUT_MS = 8000;
 
 export default function NewRefuelPage() {
   const params = useParams();
@@ -62,6 +83,9 @@ export default function NewRefuelPage() {
   const [attempt, setAttempt] = useState(0);
   const [limitReached, setLimitReached] = useState(false);
   const [plan, setPlan] = useState<Plan>("free");
+  // Falso quando o formulário abriu sem rede e sem plano em cache: `plan` é só
+  // um valor de enchimento, e o limite fica a cargo do servidor.
+  const [planKnown, setPlanKnown] = useState(true);
 
   const [odometer, setOdometer] = useState("");
   const [partialOdometer, setPartialOdometer] = useState("");
@@ -117,13 +141,93 @@ export default function NewRefuelPage() {
       setLoadError(false);
       setCheckingLimit(true);
 
+      // Pendentes deste veículo; falha ao ler a fila não derruba o formulário.
+      const readPending = async (userId: string) =>
+        (await listPending(userId).catch(() => [] as PendingRefuel[])).filter(
+          (p) => p.vehicle_id === vehicleId
+        );
+
+      const applyLoaded = (
+        vehicleData: Vehicle,
+        lastOdometer: number | null,
+        count: number,
+        userPlan: Plan,
+        reached: boolean,
+        known: boolean
+      ) => {
+        setVehicle(vehicleData);
+
+        if (lastOdometer !== null) {
+          setPreviousRefuel({ odometer: lastOdometer });
+          // Apply saved mode preference only when partial mode is meaningful
+          if (typeof window !== "undefined") {
+            const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
+            if (savedMode === "partial" || savedMode === "total") {
+              setOdometerMode(savedMode);
+            }
+          }
+        }
+
+        setRefuelCount(count);
+        setPlan(userPlan);
+        setPlanKnown(known);
+        setLimitReached(reached);
+
+        // Pre-select fuel type if vehicle only accepts one
+        if (vehicleData.fuel_types.length === 1) {
+          setFuelType(vehicleData.fuel_types[0]);
+        }
+
+        setCheckingLimit(false);
+      };
+
+      // Sem rede: monta o formulário a partir do cache. Devolve false se não
+      // há snapshot do veículo (aí vale o LoadErrorState).
+      const loadFromLocal = async (userId: string): Promise<boolean> => {
+        const snapshot = readVehicleSnapshot(userId, vehicleId);
+        if (!snapshot) return false;
+        const pending = await readPending(userId);
+        if (cancelled) return true;
+
+        const pendingCount = pending.filter((p) => p.status === "pending").length;
+        // Sem plano em cache não dá para saber o limite: não assume free nem
+        // mostra upsell — o servidor aplica o limite no envio.
+        const cachedPlan = readCachedPlan(userId);
+        const reached = cachedPlan
+          ? offlineLimitReached(cachedPlan, snapshot.serverCount, pendingCount)
+          : false;
+        const userPlan: Plan = cachedPlan
+          ? getEffectivePlan(cachedPlan.plan, cachedPlan.plan_expires_at)
+          : "free";
+
+        applyLoaded(
+          snapshot.vehicle,
+          latestKnownOdometer(snapshot.serverOdometers, pending, vehicleId),
+          snapshot.serverCount + pendingCount,
+          userPlan,
+          reached,
+          cachedPlan !== null
+        );
+        return true;
+      };
+
+      let userId: string | null = null;
       try {
         const supabase = createClient();
         // Falha de rede aqui é LoadError, não "deslogado" — ver
-        // lib/supabase-result.ts.
-        const user = await getCurrentUser(supabase);
+        // lib/supabase-result.ts. Sem rede, getCurrentUserOrOffline devolve a
+        // última identidade confirmada.
+        const user = await getCurrentUserOrOffline(supabase);
         if (!user) {
           router.push("/login");
+          return;
+        }
+        userId = user.id;
+        if (user.offline) {
+          if (!(await loadFromLocal(user.id)) && !cancelled) {
+            setLoadError(true);
+            setCheckingLimit(false);
+          }
           return;
         }
 
@@ -168,38 +272,37 @@ export default function NewRefuelPage() {
         const count = countOrThrow(countRes);
         const profile = dataOrThrow(profileRes);
 
+        // Itens ainda na fila também são "o último abastecimento".
+        const pending = await readPending(user.id);
+
         if (cancelled) return;
-
-        setVehicle(vehicleData);
-
-        if (prevRefuels.length > 0) {
-          setPreviousRefuel(prevRefuels[0]);
-          // Apply saved mode preference only when partial mode is meaningful
-          if (typeof window !== "undefined") {
-            const savedMode = window.localStorage.getItem(ODOMETER_MODE_KEY);
-            if (savedMode === "partial" || savedMode === "total") {
-              setOdometerMode(savedMode);
-            }
-          }
-        }
 
         const userPlan: Plan = getEffectivePlan(
           profile.plan,
           profile.plan_expires_at
         );
-        setRefuelCount(count);
-        setPlan(userPlan);
-
         const limit = PLANS[userPlan].refuelLimitPerVehicle;
-        setLimitReached(!isUnlimited(limit) && count >= limit);
-
-        // Pre-select fuel type if vehicle only accepts one
-        if (vehicleData.fuel_types.length === 1) {
-          setFuelType(vehicleData.fuel_types[0]);
+        applyLoaded(
+          vehicleData,
+          latestKnownOdometer(
+            prevRefuels.map((r) => Number(r.odometer)),
+            pending,
+            vehicleId
+          ),
+          count,
+          userPlan,
+          !isUnlimited(limit) && count >= limit,
+          true
+        );
+      } catch (error) {
+        // As consultas caíram por rede: tenta o cache antes de desistir.
+        if (error instanceof LoadError && userId && !cancelled) {
+          try {
+            if (await loadFromLocal(userId)) return;
+          } catch {
+            // cai no erro abaixo
+          }
         }
-
-        setCheckingLimit(false);
-      } catch {
         if (cancelled) return;
         setLoadError(true);
         setCheckingLimit(false);
@@ -269,36 +372,115 @@ export default function NewRefuelPage() {
 
     setLoading(true);
 
+    // Gerado no cliente: a mesma identidade vale para o insert online e para o
+    // item da fila, então um request que chegou ao servidor mas perdeu a
+    // resposta é deduplicado (23505) no sync em vez de gravar duas vezes.
+    const refuelId = crypto.randomUUID();
+
+    // Salva na fila local e volta para o veículo. Só navega depois de gravar:
+    // se a fila falhar, o usuário fica na tela com tudo o que digitou.
+    const enqueue = async (userId: string): Promise<boolean> => {
+      const item: PendingRefuel = {
+        id: refuelId,
+        user_id: userId,
+        vehicle_id: vehicleId,
+        odometer: odoVal,
+        liters: litersVal,
+        total_cost: costVal,
+        fuel_type: fuelType,
+        notes: notes.trim() || null,
+        date,
+        created_at: new Date().toISOString(),
+        status: "pending",
+        error: null,
+      };
+      try {
+        await addPending(item);
+        return true;
+      } catch {
+        setError(SUBMIT_OFFLINE_MESSAGE);
+        setLoading(false);
+        return false;
+      }
+    };
+
+    const saveOffline = async (userId: string) => {
+      if (!(await enqueue(userId))) return;
+      // Sem rede a navegação vira recarga de documento e apagaria o toast: quem
+      // mostra é a tela do veículo. Sem sessionStorage, mostra daqui mesmo.
+      if (!markOfflineSavedToast(vehicleId)) toast.success(OFFLINE_SAVED_MESSAGE);
+      router.push(`/vehicles/${vehicleId}`);
+    };
+
     const supabase = createClient();
     let user;
     let count: number;
     try {
-      user = await getCurrentUser(supabase);
+      user = await getCurrentUserOrOffline(supabase);
       if (!user) {
         router.push("/login");
         return;
       }
+      if (user.offline) {
+        await saveOffline(user.id);
+        return;
+      }
 
       // Double-check limit (per vehicle)
-      count = countOrThrow(
-        await supabase
-          .from("refuels")
-          .select("*", { count: "exact", head: true })
-          .eq("vehicle_id", vehicleId)
-      );
+      const countRes = await supabase
+        .from("refuels")
+        .select("*", { count: "exact", head: true })
+        .eq("vehicle_id", vehicleId)
+        .abortSignal(AbortSignal.timeout(SUBMIT_QUERY_TIMEOUT_MS));
+      if (isNetworkFailure(countRes)) {
+        await saveOffline(user.id);
+        return;
+      }
+      count = countOrThrow(countRes);
     } catch {
-      // Queda de rede no envio: fica na tela, com tudo o que foi digitado.
+      // Sem identidade nem fila: fica na tela, com tudo o que foi digitado.
       setError(SUBMIT_OFFLINE_MESSAGE);
       setLoading(false);
       return;
     }
 
+    // Plano desconhecido (abriu offline sem cache): não assume free; o trigger
+    // do banco aplica o limite.
     const limit = PLANS[plan].refuelLimitPerVehicle;
-    if (!isUnlimited(limit) && count >= limit) {
+    if (planKnown && !isUnlimited(limit) && count >= limit) {
       setError(
         `Limite de abastecimentos atingido no plano ${PLANS[plan].name}.`
       );
       setLoading(false);
+      return;
+    }
+
+    // Com itens ainda na fila deste veículo, um insert direto gravaria um
+    // hodômetro maior na frente deles e o sync os rejeitaria como conflito.
+    // Entra na fila junto e sobe tudo em ordem de hodômetro.
+    const queued = (await listPending(user.id).catch(() => [] as PendingRefuel[])).filter(
+      (p) => p.vehicle_id === vehicleId && p.status === "pending"
+    );
+    if (queued.length > 0) {
+      if (!(await enqueue(user.id))) return;
+      let rejected = 0;
+      try {
+        rejected = (await syncOutbox(supabase, user.id)).rejected;
+      } catch {
+        // Sem rede: o item segue na fila.
+      }
+      const mine = (await listPending(user.id).catch(() => [] as PendingRefuel[])).find(
+        (p) => p.id === refuelId
+      );
+      // Mesmos ids dos toasts do OutboxSync: a execução pode ser a mesma.
+      if (!mine) {
+        toast.success("Abastecimento registrado!", { id: SYNC_OK_TOAST_ID });
+      } else if (mine.status === "pending") {
+        toast.success(OFFLINE_SAVED_MESSAGE, { id: SYNC_OK_TOAST_ID });
+      } else if (rejected > 0) {
+        toast.error(rejectedMessage(rejected), { id: SYNC_REJECTED_TOAST_ID });
+      }
+      router.push(`/vehicles/${vehicleId}`);
       return;
     }
 
@@ -312,27 +494,34 @@ export default function NewRefuelPage() {
       kmPerLiter = kmDriven / litersVal;
     }
 
-    const insertRes = await supabase.from("refuels").insert({
-      vehicle_id: vehicleId,
-      user_id: user.id,
-      odometer: odoVal,
-      liters: litersVal,
-      total_cost: costVal,
-      fuel_type: fuelType,
-      km_per_liter: kmPerLiter,
-      price_per_liter: pricePerLiter,
-      km_driven: kmDriven,
-      notes: notes.trim() || null,
-      date,
-    });
+    const insertRes = await supabase
+      .from("refuels")
+      .insert({
+        id: refuelId,
+        vehicle_id: vehicleId,
+        user_id: user.id,
+        odometer: odoVal,
+        liters: litersVal,
+        total_cost: costVal,
+        fuel_type: fuelType,
+        km_per_liter: kmPerLiter,
+        price_per_liter: pricePerLiter,
+        km_driven: kmDriven,
+        notes: notes.trim() || null,
+        date,
+      })
+      .abortSignal(AbortSignal.timeout(SUBMIT_QUERY_TIMEOUT_MS));
 
     const insertError = insertRes.error;
     if (insertError) {
       if (isNetworkFailure(insertRes)) {
-        setError(SUBMIT_OFFLINE_MESSAGE);
+        await saveOffline(user.id);
+        return;
       } else if (insertError.message?.includes("refuel_limit_reached")) {
         setError(
-          `Limite de abastecimentos atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
+          planKnown
+            ? `Limite de abastecimentos atingido no plano ${PLANS[plan].name}. Faça upgrade para continuar.`
+            : "Limite de abastecimentos atingido. Faça upgrade para continuar."
         );
       } else {
         setError("Erro ao registrar abastecimento. Tente novamente.");
