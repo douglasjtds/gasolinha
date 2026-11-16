@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { OAuthButton } from "@/components/auth/oauth-button";
+import { safeNextPath } from "@/lib/auth-redirect";
 
 function translateAuthError(error: { message: string }): string {
   const msg = error.message.toLowerCase();
@@ -22,7 +23,11 @@ function translateAuthError(error: { message: string }): string {
   return "Erro ao criar conta. Tente novamente.";
 }
 
-export function SignupForm() {
+export function SignupForm({ next }: { next?: string }) {
+  const destination = safeNextPath(next);
+  const loginHref = next
+    ? `/login?next=${encodeURIComponent(destination)}`
+    : "/login";
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -44,7 +49,7 @@ export function SignupForm() {
         password,
         options: {
           data: { full_name: fullName },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(destination)}`,
         },
       });
 
@@ -61,7 +66,7 @@ export function SignupForm() {
       }
 
       router.refresh();
-      router.push("/dashboard");
+      router.push(destination);
     } catch {
       setError("Erro de conexão. Tente novamente.");
       setLoading(false);
@@ -169,14 +174,14 @@ export function SignupForm() {
                 <Separator className="flex-1" />
               </div>
 
-              <OAuthButton />
+              <OAuthButton next={destination} />
             </>
           )}
         </div>
 
         <p className="text-center text-sm text-zinc-500 mt-5">
           Já tem conta?{" "}
-          <Link href="/login" className="text-primary font-medium hover:underline">
+          <Link href={loginHref} className="text-primary font-medium hover:underline">
             Entrar
           </Link>
         </p>

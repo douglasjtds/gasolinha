@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Badge } from "@/components/ui/badge";
@@ -37,11 +38,19 @@ type VehicleUsage = {
   refuelCount: number;
 };
 
+type SoldVehicle = {
+  id: string;
+  model: string;
+  nickname: string | null;
+  soldAt: string;
+};
+
 type AccountData = {
   profile: ProfileInfo;
   hasPassword: boolean;
   plan: Plan;
   vehicles: VehicleUsage[];
+  soldVehicles: SoldVehicle[];
   subscription: SubscriptionInfo | null;
 };
 
@@ -94,7 +103,7 @@ export default function AccountPage() {
           return;
         }
 
-        const [profileRes, vehiclesRes, subscriptionRes] = await Promise.all([
+        const [profileRes, vehiclesRes, soldRes, subscriptionRes] = await Promise.all([
           supabase
             .from("profiles")
             .select("name, avatar_path, plan, plan_expires_at")
@@ -105,7 +114,16 @@ export default function AccountPage() {
             .select("id, model, nickname, refuels(count)")
             .eq("user_id", user.id)
             .eq("is_active", true)
+            // Herdados de transferência não contam no limite do plano.
+            .is("refuels.inherited_from_transfer_id", null)
             .order("created_at", { ascending: true }),
+          // Vendidos ficam inativos (não contam no plano), só para consulta.
+          supabase
+            .from("vehicles")
+            .select("id, model, nickname, sold_at")
+            .eq("user_id", user.id)
+            .not("sold_at", "is", null)
+            .order("sold_at", { ascending: false }),
           supabase
             .from("subscriptions")
             .select("status, current_period_end")
@@ -118,6 +136,7 @@ export default function AccountPage() {
         // escondia a data de renovação e o botão de cancelar.
         const profile = dataOrThrow(profileRes);
         const vehicleRows = dataOrThrow(vehiclesRes);
+        const soldRows = dataOrThrow(soldRes);
         // maybeSingle: sem assinatura é data null sem erro — resultado válido.
         const subscription = maybeOrThrow(subscriptionRes);
         if (cancelled) return;
@@ -152,6 +171,19 @@ export default function AccountPage() {
           hasPassword: hasPasswordLogin(user),
           plan,
           vehicles,
+          soldVehicles: soldRows.map(
+            (v: {
+              id: string;
+              model: string;
+              nickname: string | null;
+              sold_at: string;
+            }) => ({
+              id: v.id,
+              model: v.model,
+              nickname: v.nickname,
+              soldAt: v.sold_at,
+            })
+          ),
           subscription: subscription
             ? {
                 status: subscription.status,
@@ -305,6 +337,31 @@ export default function AccountPage() {
           )}
         </div>
       </div>
+
+      {data.soldVehicles.length > 0 && (
+        <div>
+          <h2 className="text-base font-semibold">Vendidos</h2>
+          <div className="mt-3 rounded-2xl border border-border bg-card divide-y divide-border">
+            {data.soldVehicles.map((v) => (
+              <Link
+                key={v.id}
+                href={`/vehicles/${v.id}`}
+                className="flex items-center justify-between gap-3 p-4 text-sm"
+              >
+                <span className="truncate text-foreground">
+                  {v.model}
+                  {v.nickname && (
+                    <span className="text-muted-foreground"> · {v.nickname}</span>
+                  )}
+                </span>
+                <span className="shrink-0 tabular-nums text-muted-foreground">
+                  Vendido em {new Date(v.soldAt).toLocaleDateString("pt-BR")}
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Pricing */}
       <div>

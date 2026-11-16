@@ -456,6 +456,17 @@ describe("normalizeMaintenance", () => {
     assert.deepEqual(normalizeMaintenance(primeira), primeira);
   });
 
+  test("preserva a marca de herdado da transferência", (t) => {
+    t.mock.method(console, "warn", () => {});
+    const herdada = normalizeMaintenance({
+      ...valido,
+      inherited_from_transfer_id: "t1",
+    });
+    assert.equal(herdada?.inherited_from_transfer_id, "t1");
+    assert.equal(normalizeMaintenance(herdada)?.inherited_from_transfer_id, "t1");
+    assert.equal(normalizeMaintenance(valido)?.inherited_from_transfer_id, null);
+  });
+
   test("rejeita payload que não é objeto", (t) => {
     t.mock.method(console, "warn", () => {});
     assert.equal(normalizeMaintenance(null), null);

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { OAuthButton } from "@/components/auth/oauth-button";
+import { safeNextPath } from "@/lib/auth-redirect";
 
 function translateAuthError(error: { message: string }): string {
   const msg = error.message.toLowerCase();
@@ -34,7 +35,17 @@ function translateUrlError(code: string): string {
   return "";
 }
 
-export function LoginForm({ initialError }: { initialError?: string }) {
+export function LoginForm({
+  initialError,
+  next,
+}: {
+  initialError?: string;
+  next?: string;
+}) {
+  const destination = safeNextPath(next);
+  const signupHref = next
+    ? `/signup?next=${encodeURIComponent(destination)}`
+    : "/signup";
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -62,7 +73,7 @@ export function LoginForm({ initialError }: { initialError?: string }) {
       }
 
       router.refresh();
-      router.push("/dashboard");
+      router.push(destination);
     } catch {
       setError("Erro de conexão. Tente novamente.");
       setLoading(false);
@@ -149,12 +160,12 @@ export function LoginForm({ initialError }: { initialError?: string }) {
             <Separator className="flex-1" />
           </div>
 
-          <OAuthButton />
+          <OAuthButton next={destination} />
         </div>
 
         <p className="text-center text-sm text-zinc-500 mt-5">
           Não tem conta?{" "}
-          <Link href="/signup" className="text-primary font-medium hover:underline">
+          <Link href={signupHref} className="text-primary font-medium hover:underline">
             Criar conta
           </Link>
         </p>

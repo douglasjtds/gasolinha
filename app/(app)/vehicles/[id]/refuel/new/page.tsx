@@ -250,7 +250,8 @@ export default function NewRefuelPage() {
             supabase
               .from("refuels")
               .select("*", { count: "exact", head: true })
-              .eq("vehicle_id", vehicleId),
+              .eq("vehicle_id", vehicleId)
+              .is("inherited_from_transfer_id", null),
             supabase
               .from("profiles")
               .select("plan, plan_expires_at")
@@ -431,6 +432,7 @@ export default function NewRefuelPage() {
         .from("refuels")
         .select("*", { count: "exact", head: true })
         .eq("vehicle_id", vehicleId)
+        .is("inherited_from_transfer_id", null)
         .abortSignal(AbortSignal.timeout(SUBMIT_QUERY_TIMEOUT_MS));
       if (isNetworkFailure(countRes)) {
         await saveOffline(user.id);

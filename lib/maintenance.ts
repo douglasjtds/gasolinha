@@ -61,6 +61,8 @@ export type Maintenance = {
   reminders: MaintenanceReminders | null;
   created_at: string;
   attachments: MaintenanceAttachment[];
+  /** Preenchido nas linhas herdadas de uma transferência (só leitura). */
+  inherited_from_transfer_id?: string | null;
 };
 
 export type MaintenanceAlertStatus = "none" | "upcoming" | "overdue";
@@ -145,6 +147,10 @@ export function normalizeMaintenance(raw: unknown): Maintenance | null {
     reminders,
     created_at: r.created_at,
     attachments,
+    inherited_from_transfer_id:
+      typeof r.inherited_from_transfer_id === "string"
+        ? r.inherited_from_transfer_id
+        : null,
   };
 }
 
