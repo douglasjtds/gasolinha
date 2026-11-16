@@ -125,7 +125,7 @@ function costLabel(row: {
 
 function InheritedBadge() {
   return (
-    <Badge variant="outline" className="text-[10px] text-muted-foreground">
+    <Badge variant="outline" className="shrink-0 text-[10px] text-muted-foreground">
       Dono anterior
     </Badge>
   );
@@ -939,14 +939,16 @@ export default function VehicleDetailPage() {
                               {costLabel(refuel)}
                             </p>
                           </div>
-                          {isInherited(refuel) && <InheritedBadge />}
-                          <p className="text-xs text-muted-foreground">
-                            {formatDateBR(refuel.date)} ·{" "}
-                            {fuelLabel(refuel.fuel_type)}
-                            {refuel.km_driven !== null && (
-                              <> · {Number(refuel.km_driven).toFixed(0)} km</>
-                            )}
-                          </p>
+                          <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+                            <p className="text-xs text-muted-foreground">
+                              {formatDateBR(refuel.date)} ·{" "}
+                              {fuelLabel(refuel.fuel_type)}
+                              {refuel.km_driven !== null && (
+                                <> · {Number(refuel.km_driven).toFixed(0)} km</>
+                              )}
+                            </p>
+                            {isInherited(refuel) && <InheritedBadge />}
+                          </div>
                           {refuel.notes?.trim() && (
                             <p
                               className="text-[11px] text-muted-foreground/80 truncate"
@@ -1194,17 +1196,19 @@ export default function VehicleDetailPage() {
                                       aria-label="Com anexo"
                                     />
                                   )}
+                                </p>
+                                <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2">
+                                  <p className="text-xs text-muted-foreground truncate min-w-0 max-w-full">
+                                    {formatDateBR(maintenance.date)} ·{" "}
+                                    <span className="tabular-nums">
+                                      {Number(maintenance.odometer).toLocaleString("pt-BR")} km
+                                    </span>
+                                    {maintenance.shop && (
+                                      <> · {maintenance.shop}</>
+                                    )}
+                                  </p>
                                   {isInherited(maintenance) && <InheritedBadge />}
-                                </p>
-                                <p className="text-xs text-muted-foreground truncate">
-                                  {formatDateBR(maintenance.date)} ·{" "}
-                                  <span className="tabular-nums">
-                                    {Number(maintenance.odometer).toLocaleString("pt-BR")} km
-                                  </span>
-                                  {maintenance.shop && (
-                                    <> · {maintenance.shop}</>
-                                  )}
-                                </p>
+                                </div>
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">

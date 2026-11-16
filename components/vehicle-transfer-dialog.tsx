@@ -210,7 +210,7 @@ export function VehicleTransferDialog({
     >
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Transferir veículo</DialogTitle>
+          <DialogTitle>Transferir propriedade do veículo</DialogTitle>
           <DialogDescription>
             {pending
               ? "Envie o link ao comprador. Quando ele aceitar, o veículo fica como vendido e somente leitura na sua conta."
