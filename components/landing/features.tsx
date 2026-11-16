@@ -1,4 +1,4 @@
-import { Timer, Calculator, Car, Smartphone } from "lucide-react";
+import { Timer, Calculator, Car, Smartphone, WifiOff } from "lucide-react";
 
 const features = [
   {
@@ -32,6 +32,14 @@ const features = [
       "Funciona direto do navegador, mas você pode instalar como app. Sem loja, sem download pesado.",
     large: false,
     dark: true,
+  },
+  {
+    icon: WifiOff,
+    title: "Sem sinal? Registre mesmo assim",
+    description:
+      "Sem internet no posto, o abastecimento fica salvo no celular e é enviado sozinho quando a conexão voltar.",
+    large: false,
+    dark: false,
   },
 ];
 

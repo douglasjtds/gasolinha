@@ -22,6 +22,7 @@ import { TUTORIAL_DISMISSED_PREFIX } from "@/lib/tutorial";
  *    do GNV liga de volta com `test.use({ hideGnvNotice: false })`.
  * 5. O aviso de novidade do resumo de abastecimentos selecionados, na tela do
  *    veículo, segue o mesmo esquema: `hideSelectionSummaryNotice: false` liga.
+ *    Idem para o aviso do registro offline, no dashboard: `hideOfflineNotice`.
  * 6. O tutorial de primeiro uso abre sozinho no dashboard e cobre a tela. Ele
  *    fica dispensado por padrão para qualquer usuário, inclusive os criados
  *    dentro de um spec: getItem devolve "1" para toda chave com o prefixo de
@@ -39,14 +40,23 @@ export const test = base.extend<{
   preparedPage: void;
   hideGnvNotice: boolean;
   hideSelectionSummaryNotice: boolean;
+  hideOfflineNotice: boolean;
   showTutorial: boolean;
 }>({
   hideGnvNotice: [true, { option: true }],
   hideSelectionSummaryNotice: [true, { option: true }],
+  hideOfflineNotice: [true, { option: true }],
   showTutorial: [false, { option: true }],
   preparedPage: [
     async (
-      { context, page, hideGnvNotice, hideSelectionSummaryNotice, showTutorial },
+      {
+        context,
+        page,
+        hideGnvNotice,
+        hideSelectionSummaryNotice,
+        hideOfflineNotice,
+        showTutorial,
+      },
       use,
       testInfo
     ) => {
@@ -78,7 +88,7 @@ export const test = base.extend<{
         }
       });
 
-      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao, prefixoTutorial }) => {
+      await context.addInitScript(({ esconderAvisoGnv, esconderAvisoSelecao, esconderAvisoOffline, prefixoTutorial }) => {
         if (prefixoTutorial) {
           const getItem = Storage.prototype.getItem;
           Storage.prototype.getItem = function (chave: string) {
@@ -114,12 +124,19 @@ export const test = base.extend<{
               String(Date.now())
             );
           }
+          if (esconderAvisoOffline) {
+            window.localStorage.setItem(
+              "gasolinha:offline-notice-done",
+              String(Date.now())
+            );
+          }
         } catch {
           // localStorage bloqueado não deve derrubar o teste.
         }
       }, {
         esconderAvisoGnv: hideGnvNotice,
         esconderAvisoSelecao: hideSelectionSummaryNotice,
+        esconderAvisoOffline: hideOfflineNotice,
         prefixoTutorial: showTutorial ? "" : TUTORIAL_DISMISSED_PREFIX,
       });
 

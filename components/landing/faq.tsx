@@ -32,6 +32,11 @@ const faqs = [
       "Não. O Gasolinha é um PWA (Progressive Web App) — funciona direto do navegador. Mas você pode instalar no celular como se fosse um app nativo, sem ocupar espaço.",
   },
   {
+    question: "Funciona sem internet?",
+    answer:
+      "Para registrar abastecimentos, sim. Se você já abriu o Gasolinha com a sua conta naquele celular, pode registrar o abastecimento sem sinal: ele fica salvo no aparelho, aparece como Pendente no histórico e é enviado sozinho quando a internet voltar. Manutenções e as demais telas precisam de conexão.",
+  },
+  {
     question: "Meus dados ficam salvos se eu trocar de celular?",
     answer:
       "Sim. Seus dados ficam na nuvem, vinculados à sua conta. É só fazer login no novo aparelho e tudo estará lá.",

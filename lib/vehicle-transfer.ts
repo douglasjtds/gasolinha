@@ -78,13 +78,15 @@ export function effectiveTransferStatus(
   return t.status;
 }
 
-export function isInherited(row: { inherited_from_transfer_id?: string | null }): boolean {
-  return row.inherited_from_transfer_id != null;
+// Aceita qualquer linha: abastecimento pendente da fila offline não tem a
+// coluna e nunca é herdado.
+export function isInherited(row: object): boolean {
+  return (
+    "inherited_from_transfer_id" in row && row.inherited_from_transfer_id != null
+  );
 }
 
-export function ownRecords<T extends { inherited_from_transfer_id?: string | null }>(
-  rows: T[],
-): T[] {
+export function ownRecords<T extends object>(rows: T[]): T[] {
   return rows.filter((row) => !isInherited(row));
 }
 

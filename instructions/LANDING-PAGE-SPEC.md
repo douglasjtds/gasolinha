@@ -124,10 +124,10 @@
 
 ## 5. FEATURES
 
-**Objetivo:** Detalhar as 4 funcionalidades principais com foco em benefícios.
+**Objetivo:** Detalhar as 5 funcionalidades principais com foco em benefícios.
 
 **Elementos:**
-- 4 feature blocks, cada um com:
+- 5 feature blocks, cada um com:
   - Ícone
   - Título (benefício, não feature técnica)
   - Descrição (2-3 frases)
@@ -138,9 +138,10 @@
 2. **Cálculo automático** — km/L, preço por litro, km percorridos
 3. **Múltiplos veículos** — cada veículo com seu histórico separado
 4. **Instale como app** — PWA, sem ocupar memória, sempre atualizado
+5. **Registro sem internet** — abastecimento salvo no aparelho e enviado sozinho quando a conexão voltar (só abastecimentos, em aparelho onde o app já foi aberto com login)
 
 **Layout:**
-- Bento grid assimétrico (2x2 com tamanhos variados) em desktop
+- Bento grid assimétrico em desktop: 2 colunas, card principal ocupando duas linhas e os outros 4 preenchendo o restante
 - Cards empilhados em mobile
 - Feature principal (registro rápido) com card maior
 
@@ -233,18 +234,19 @@
 
 **Elementos:**
 - Headline da seção
-- 6-8 perguntas em formato accordion
+- 8-10 perguntas em formato accordion
 
 **Perguntas sugeridas:**
 1. O app é realmente gratuito?
 2. Funciona com qualquer veículo?
 3. Precisa baixar na App Store / Google Play?
-4. Meus dados ficam salvos se eu trocar de celular?
-5. Como funciona o cálculo de km/L?
-6. Posso usar para mais de um veículo?
-7. O que acontece quando atinjo o limite do plano grátis?
-8. Meus dados estão seguros?
-9. Se eu vender meu carro, o histórico se perde?
+4. Funciona sem internet?
+5. Meus dados ficam salvos se eu trocar de celular?
+6. Como funciona o cálculo de km/L?
+7. Posso usar para mais de um veículo?
+8. O que acontece quando atinjo o limite do plano grátis?
+9. Meus dados estão seguros?
+10. Se eu vender meu carro, o histórico se perde?
 
 **Layout:**
 - Accordion centralizado, largura máxima ~720px
