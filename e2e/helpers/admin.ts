@@ -209,6 +209,60 @@ export async function seedRefuel(
   }
 }
 
+export async function seedMaintenance(
+  admin: SupabaseClient,
+  userId: string,
+  vehicleId: string,
+  overrides: Record<string, unknown> = {}
+): Promise<string> {
+  const { data, error } = await comRetry("semear manutenção", () =>
+    admin
+      .from("maintenances")
+      .insert({
+        user_id: userId,
+        vehicle_id: vehicleId,
+        types: ["oil_change"],
+        odometer: 10000,
+        total_cost: 300,
+        date: "2026-01-01",
+        ...overrides,
+      })
+      .select("id")
+      .single()
+  );
+
+  if (error || !data) {
+    throw new Error(`Falha ao semear manutenção: ${error?.message}`);
+  }
+  return data.id as string;
+}
+
+/**
+ * Cliente anon logado como o usuário de teste: as requisições saem com o JWT
+ * dele (role authenticated), então RLS e os triggers que olham auth.role()
+ * valem como no app. É o que permite testar regra de banco sem browser.
+ */
+export async function signInAs(user: TestUser): Promise<SupabaseClient> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL/NEXT_PUBLIC_SUPABASE_ANON_KEY ausentes. Os testes E2E leem o .env.local."
+    );
+  }
+
+  const client = createClient(url, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error } = await comRetry(`login ${user.role}`, () =>
+    client.auth.signInWithPassword({ email: user.email, password: TEST_PASSWORD })
+  );
+  if (error) {
+    throw new Error(`Falha ao logar como "${user.role}": ${error.message}`);
+  }
+  return client;
+}
+
 /**
  * Semeia N abastecimentos com odômetro crescente, num único insert.
  *
