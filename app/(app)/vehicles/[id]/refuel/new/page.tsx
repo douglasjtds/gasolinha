@@ -6,6 +6,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DecimalInput } from "@/components/decimal-input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
@@ -650,13 +651,13 @@ export default function NewRefuelPage() {
               </p>
             )}
             {previousRefuel && odometerMode === "partial" ? (
-              <Input
+              <DecimalInput
                 id="odometer"
-                type="text"
-                inputMode="decimal"
+                decimals={2}
                 placeholder="Ex: 171,5"
                 value={partialOdometer}
-                onChange={(e) => setPartialOdometer(sanitizeDecimal(e.target.value))}
+                maskedPlaceholder="Ex: 171,50"
+                onValueChange={setPartialOdometer}
                 className={`bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums ${
                   partialOdometer && toNumber(partialOdometer) <= 0
                     ? "border-destructive focus-visible:ring-destructive focus-visible:border-destructive"
@@ -707,13 +708,13 @@ export default function NewRefuelPage() {
             >
               Valor do abastecimento (R$)
             </Label>
-            <Input
+            <DecimalInput
               id="total-cost"
-              type="text"
-              inputMode="decimal"
+              decimals={2}
               placeholder="Ex: 250,00"
               value={totalCost}
-              onChange={(e) => setTotalCost(sanitizeDecimal(e.target.value))}
+              maskedPlaceholder="Ex: 250,00"
+              onValueChange={setTotalCost}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
@@ -726,13 +727,13 @@ export default function NewRefuelPage() {
             >
               {isGasFuel(fuelType) ? "m³ abastecidos" : "Litros abastecidos"}
             </Label>
-            <Input
+            <DecimalInput
               id="liters"
-              type="text"
-              inputMode="decimal"
+              decimals={3}
               placeholder="Ex: 42,5"
               value={liters}
-              onChange={(e) => setLiters(sanitizeDecimal(e.target.value))}
+              maskedPlaceholder="Ex: 42,500"
+              onValueChange={setLiters}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
