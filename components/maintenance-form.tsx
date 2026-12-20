@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DecimalInput } from "@/components/decimal-input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
@@ -350,13 +351,13 @@ export function MaintenanceForm({
             >
               Valor (R$)
             </Label>
-            <Input
+            <DecimalInput
               id="total-cost"
-              type="text"
-              inputMode="decimal"
+              decimals={2}
               placeholder="Ex: 250,00"
               value={totalCost}
-              onChange={(e) => setTotalCost(sanitizeDecimal(e.target.value))}
+              maskedPlaceholder="Ex: 250,00"
+              onValueChange={setTotalCost}
               className="bg-zinc-50/50 border-zinc-200 text-sm rounded-xl px-4 py-3 h-auto focus-visible:ring-1 focus-visible:ring-primary focus-visible:border-primary placeholder:text-zinc-300 tabular-nums"
             />
           </div>
